@@ -19,6 +19,59 @@ def wipe_cache(sim_exec):
         sim_exec(cmd)
     return doit
 
+def test_clear_ownership_accounts_ux(goto_home, goto_address_explorer, pick_menu_item, enter_number,
+                                     wait_for_story, need_keypress, press_select, press_cancel,
+                                     settings_remove, settings_get, is_q1):
+    accts = [[AF_P2WPKH, 106], [AF_CLASSIC, 7], [AF_P2WPKH, 22], [AF_P2WPKH, 7],
+             [AF_P2WPKH, 31], [AF_P2WPKH, 2]]
+    menu_item = "Clear Address cache" if is_q1 else "Clear Addr cache"
+
+    def goto_clear_cache():
+        goto_home()
+        pick_menu_item('Advanced/Tools')
+        pick_menu_item('Danger Zone')
+        pick_menu_item(menu_item)
+        return wait_for_story("Clear Cache", check_title=True)
+
+    settings_remove('accts')
+    for addr_fmt, account in accts:
+        goto_address_explorer()
+        pick_menu_item('Account Number')
+        enter_number(account)
+        pick_menu_item('Classic P2PKH' if addr_fmt == AF_CLASSIC else 'Segwit P2WPKH')
+        wait_for_story(f'/{account}h/0/0')
+
+    title, story = goto_clear_cache()
+    assert title == "Clear Cache"
+    assert "Press (1) to also forget remembered accounts." in story
+    assert "forgotten single-sig account, use or explore it again with the same address type." in story
+    assert "Press (2) to see which accounts would be forgotten." in story
+
+    need_keypress('2')
+    title, story = wait_for_story("p2pkh: 7")
+    assert title == ("Remembered Accounts" if is_q1 else "Accounts")
+    assert story.splitlines() == ["p2pkh: 7", "p2wpkh: 2, 7, 22, 31, 106"]
+    press_select()
+    wait_for_story("Clear Cache", check_title=True)
+    assert settings_get('accts') == accts
+
+    press_select()
+    time.sleep(3.5)
+    assert settings_get('accts') == accts
+
+    title, story = goto_clear_cache()
+    assert title == "Clear Cache"
+    assert "Press (1) to also forget remembered accounts." in story
+    need_keypress('1')
+    time.sleep(3.5)
+    assert settings_get('accts', 'gone') == 'gone'
+
+    title, story = goto_clear_cache()
+    assert title == "Clear Cache"
+    assert "Press (1) to also forget remembered accounts." not in story
+    assert "Press (2) to see which accounts would be forgotten." not in story
+    press_cancel()
+
 
 '''
     >>> [AF_P2WSH, AF_P2SH, AF_P2WSH_P2SH, AF_CLASSIC, AF_P2WPKH, AF_P2WPKH_P2SH]

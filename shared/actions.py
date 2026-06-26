@@ -2441,11 +2441,43 @@ async def wipe_hsm_policy(*A):
     goto_top_menu()
 
 async def wipe_address_cache(*a):
-    ok = await ux_confirm('''Clear cached addresses used in ownership search. Harmless to erase, just costs time.''')
-    if not ok: return
+    accts = settings.get('accts')
+    msg = ("Press %s to clear cached addresses. Future ownership searches may take longer "
+           "while the cache rebuilds.") % OK
+
+    if accts:
+        msg += ("\n\nPress (1) to also forget remembered accounts. To find addresses from a "
+                "forgotten single-sig account, use or explore it again with the same address type."
+                "\n\nPress (2) to see which accounts would be forgotten.")
+
+    while True:
+        ch = await ux_show_story(msg, title="Clear Cache", escape='12' if accts else None)
+        if ch == '2':
+            from uio import StringIO
+            story = StringIO()
+            write = story.write
+            prev_fmt = None
+            for addr_fmt, account in sorted(accts):
+                if addr_fmt != prev_fmt:
+                    if prev_fmt is not None:
+                        write('\n')
+                    write(chains.addr_fmt_str(addr_fmt))
+                    write(': ')
+                    prev_fmt = addr_fmt
+                else:
+                    write(', ')
+                write(str(account))
+
+            title = "Remembered Accounts" if version.has_qwerty else "Accounts"
+            await ux_show_story(story, title=title)
+            continue
+
+        if ch in '1y':
+            break
+        return
 
     from ownership import OWNERSHIP
-    OWNERSHIP.wipe_all()
+    OWNERSHIP.wipe_all(ch == '1')
 
     await ux_dramatic_pause("Cleared.", 3)
 

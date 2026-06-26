@@ -17,6 +17,8 @@ your addition and anything else already in this file.**
 - Bugfix: Hobbled Mode and HSM Mode reject unregistered multisig wallets supplied
   by a PSBT, even when Trust PSBT is enabled.
 
+- Enhancement: Added an option to forget remembered account numbers when clearing
+  the address ownership cache.
 - Bugfix: Restore Backup now verifies whether a seed write succeeded after a bootloader
   AE_FAIL before aborting, avoiding a half-restored device with seed written but settings
   missing.
