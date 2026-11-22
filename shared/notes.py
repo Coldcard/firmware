@@ -95,7 +95,7 @@ async def get_a_password(old_value, min_len=0, max_len=128):
         s = dis.save_state()
         rv = await pick_bip85_password()
         dis.restore_state(s)
-        return rv
+        return was if rv is None else rv
 
     async def _toggle_case(was):
         # undocumented, not very useful
