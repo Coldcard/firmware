@@ -217,10 +217,15 @@ def build_password(goto_notes, pick_menu_item, enter_text, cap_menu, cap_story,
             need_keypress(key_pw)
             time.sleep(0.1)
             if key_pw == KEY_F5:       # bip-85
+                enter_text(KEY_CLEAR + '86')
                 enter_text('34')
                 time.sleep(0.1)
             n_pw = ''.join(cap_text_box()).strip()
             assert n_pw and len(n_pw) > 10
+            if key_pw == KEY_F5:
+                assert len(n_pw) == 86
+            elif key_pw == KEY_F3:
+                assert len(n_pw) == 21
             need_keypress(KEY_ENTER)
         else:
             enter_text(n_pw)
@@ -453,6 +458,37 @@ def test_password_flow_gen(key, build_password, change_password):
     title = os.urandom(4).hex()
     build_password(n_title=title, n_pw='B'*3, key_pw=key)
     change_password(id_title=title, new_password="changed")
+
+
+def test_bip85_cancel_preserves_password(goto_notes, enter_text, press_select, press_cancel,
+                                         need_keypress, cap_screen, cap_text_box, sim_exec,
+                                         settings_get, settings_set, settings_remove):
+    enabled = settings_get('secnap')
+    try:
+        settings_set('secnap', True)
+        goto_notes('New Password')
+        enter_text('Cancel BIP-85')
+        press_select()  # skip username
+        for ch in 'draft':
+            need_keypress(ch)
+
+        for prompt in ('21-86', 'Password Index?'):
+            need_keypress(KEY_F5)
+            if prompt == 'Password Index?':
+                press_select()  # accept the default length
+            time.sleep(.1)
+            assert prompt in cap_screen()
+            press_cancel()
+            time.sleep(.1)
+            assert ''.join(cap_text_box()).strip() == 'draft'
+    finally:
+        if enabled is None:
+            settings_remove('secnap')
+        else:
+            settings_set('secnap', enabled)
+        # Abort the unfinished wizard before it can save a record.
+        assert sim_exec('from actions import make_top_menu; from ux import abort_and_goto; '
+                        'abort_and_goto(make_top_menu())') == ''
 
 
 def test_password_change_title(build_password, change_password):

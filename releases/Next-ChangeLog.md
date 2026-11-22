@@ -36,6 +36,9 @@ your addition and anything else already in this file.**
 - New Feature: SeedQR grid-section view for paper/metal transcription.
   Advanced/Tools → Danger Zone → Seed Functions → Export SeedQR → press (1) for QR sections.
 
+- Enhancement: Choose BIP-85 Base64 password lengths from 21 to 86 characters.
+  The default remains 21 characters, preserving existing passwords.
+
 # Mk Specific Changes
 
 ## 5.6.? - 2026-10-??
