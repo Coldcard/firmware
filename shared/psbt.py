@@ -290,7 +290,7 @@ class psbtProxy:
         self.fd.seek(pos)
         return self.fd.read(ll)
 
-    def parse_subpaths(self, my_xfp, parent):
+    def parse_subpaths(self, my_xfp, parent, wif_store):
         # Reformat self.subpaths into a more useful form for us; return # of them
         # that are ours (and track that as self.num_our_keys)
         # - works in-place, on self.subpaths
@@ -333,7 +333,7 @@ class psbtProxy:
 
             if here[0] == my_xfp:
                 num_ours += 1
-            elif pk in parent.wif_store:
+            elif wif_store is not None and pk in wif_store:
                 num_ours += 1
             else:
                 # Address that isn't based on my seed; might be another leg in a p2sh,
@@ -433,8 +433,9 @@ class psbtOutputProxy(psbtProxy):
         #   any output info provided better be right, or fail as "fraud"
         # - full key derivation and validation is done during signing, and critical.
         # - we raise fraud alarms, since these are not innocent errors
-        #
-        num_ours = self.parse_subpaths(my_xfp, parent)
+        # Omit the WIF store here: the signer verifies change by deriving keys
+        # from the seed. WIF-only recipients must appear as ordinary payments.
+        num_ours = self.parse_subpaths(my_xfp, parent, None)
 
         # - must match expected address for this output, coming from unsigned txn
         af, addr_or_pubkey, is_segwit = txo.get_address()
@@ -697,7 +698,8 @@ class psbtInputProxy(psbtProxy):
         # require path for each addr, check some are ours
 
         # rework the pubkey => subpath mapping
-        self.parse_subpaths(my_xfp, parent)
+        # Imported keys can sign inputs. Only seed-derived keys count toward change.
+        self.parse_subpaths(my_xfp, parent, parent.wif_store)
 
         if self.part_sigs:
             # How complete is the set of signatures so far?
@@ -869,8 +871,8 @@ class psbtInputProxy(psbtProxy):
             # signature counts are not proof of anything.
             pubkey, = self.part_sigs
             target = pubkey if self.addr_fmt == AF_BARE_PK else hash160(pubkey)
-            if target == addr_or_pubkey and not (self.is_segwit and (
-                        len(pubkey) != 33 or pubkey[0] not in (2, 3))):
+            pubkey_valid = is_compressed_pubkey(pubkey) if self.is_segwit else True
+            if target == addr_or_pubkey and pubkey_valid:
                 # v0 witness programs only ever commit to compressed keys
                 self.script_validated = True
 
@@ -1014,11 +1016,13 @@ class psbtInputProxy(psbtProxy):
                     my_idx, chains.addr_fmt_str(self.addr_fmt), self.is_segwit or 0,
                     b2a_hex(addr_or_pubkey), b2a_hex(utxo.scriptPubKey)))
 
-        self.required_key = which_key
-        self.script_validated = True
-
         if self.is_segwit:
             if self.addr_fmt in [AF_P2WPKH, AF_P2WPKH_P2SH]:
+                # WIF Store's compressed-key check only runs for pathless inputs,
+                # so enforce it here when derivation paths are present.
+                if not is_compressed_pubkey(which_key):
+                    raise FatalPSBTIssue('Input #%d: uncompressed pubkey in SegWit' % my_idx)
+
                 # This comment from <https://bitcoincore.org/en/segwit_wallet_dev/>:
                 #
                 #   Please note that for a P2SH-P2WPKH, the scriptCode is always 26
@@ -1037,6 +1041,9 @@ class psbtInputProxy(psbtProxy):
                 # "scriptCode is witnessScript preceeded by a
                 #  compactSize integer for the size of witnessScript"
                 self.scriptCode = ser_string(self.get(self.witness_script))
+
+        self.required_key = which_key
+        self.script_validated = True
 
         # Could probably free self.subpaths and self.redeem_script now, but only if we didn't
         # need to re-serialize as a PSBT.
@@ -2779,7 +2786,7 @@ class psbtObject(psbtProxy):
                         wit.scriptWitness.stack = [b""] + sigs + [self.get(inp.witness_script)]
                     else:
                         pubkey, der_sig = self.singlesig_signature(inp)
-                        assert pubkey[0] in {0x02, 0x03} and len(pubkey) == 33, "bad v0 pubkey"
+                        assert is_compressed_pubkey(pubkey), "bad v0 pubkey"
                         wit.scriptWitness.stack = [der_sig, pubkey]
 
                 fd.write(wit.serialize())

@@ -777,7 +777,7 @@ class NFCHandler:
         return await self._nfc_reader(f, 'Unable to find BIP-322 message.')
 
     async def read_wif(self):
-        # only compressed WIFs allowed
+        # A single WIF is at least 51 characters. The payload can contain several.
         f = lambda x: x.decode() if len(x) >= 51 else None
         return await self._nfc_reader(f, 'Unable to find WIF key(s).')
 
