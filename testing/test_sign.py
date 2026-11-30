@@ -1721,8 +1721,8 @@ def test_sdcard_signing(encoding, num_outs, del_after, partial, try_sign_microsd
 @pytest.mark.unfinalized
 @pytest.mark.parametrize('num_ins', [2,3,8])
 @pytest.mark.parametrize('num_outs', [1,2,8])
-def test_payjoin_signing(num_ins, num_outs, fake_txn, try_sign, start_sign, end_sign,
-                         cap_story, sim_root_dir):
+def test_payjoin_signing(num_ins, num_outs, fake_txn, try_sign, start_sign, end_sign, press_cancel,
+                         cap_story, sim_root_dir, need_keypress, pick_menu_item, press_right):
 
     # Try to simulate a PSBT that might be involved in a Payjoin (BIP-78 txn)
 
@@ -1741,8 +1741,25 @@ def test_payjoin_signing(num_ins, num_outs, fake_txn, try_sign, start_sign, end_
 
     assert 'warning below' in story
     assert 'Limited Signing' in story
+    assert "We are not signing 1 input(s)" in story
     assert 'because we do not know the key' in story
-    assert ': %s' % (num_ins-1) in story
+
+    need_keypress("2")  # tx explorer
+    pick_menu_item("Inputs")
+
+    # last only is without our key
+    for i in range(num_ins):
+        time.sleep(.1)
+        _, story = cap_story()
+        if i < (num_ins - 1):
+            assert "Our key" in story
+        else:
+            assert "Our key" not in story
+
+        press_right()
+
+    press_cancel()  # input
+    press_cancel()  # tx expl menu
 
     end_sign(True, finalize=False)
 
@@ -2076,29 +2093,52 @@ def test_foreign_utxo_missing(segwit_in, num_not_ours, dev, fake_txn, start_sign
     time.sleep(.1)
     _, story = cap_story()
 
-    no = ", ".join(str(i) for i in list(range(num_not_ours)))
     assert "warnings" in story
-    assert f"Limited Signing: We are not signing these inputs, because we do not know the key: {no}" in story
-    assert f"Unable to calculate fee: Some input(s) haven't provided UTXO(s): {no}" in story
+    assert f"Limited Signing: We are not signing {num_not_ours} input(s), because we do not know the key." in story
+    assert f"Unable to calculate fee: {num_not_ours} input(s) haven't provided UTXO." in story
     signed = end_sign(accept=True)
     assert signed != psbt
 
 @pytest.mark.parametrize("segwit_in", [True, False])
-@pytest.mark.parametrize("num_missing", [1, 3, 4])
-def test_own_utxo_missing(segwit_in, num_missing, dev, fake_txn, start_sign, cap_story, end_sign,
-                          press_cancel):
+@pytest.mark.parametrize("owned", [True, False])
+def test_presigned_utxo_missing(segwit_in, owned, dev, fake_txn, start_sign, cap_story,
+                                press_cancel):
     def hack(psbt):
-        for i in range(num_missing):
-            # no utxo provided for our input
-            psbt.inputs[i].utxo = None
-            psbt.inputs[i].witness_utxo = None
+        inp = psbt.inputs[0]
+        pk = next(iter(inp.bip32_paths))
+        if not owned:
+            inp.bip32_paths[pk] = b'what' + inp.bip32_paths[pk][4:]
+        inp.part_sigs[pk] = 71 * b"a"
+        inp.utxo = None
+        inp.witness_utxo = None
+
+    psbt = fake_txn(2, 1, dev.master_xpub, segwit_in=segwit_in, psbt_hacker=hack)
+    start_sign(psbt)
+    time.sleep(.1)
+    title, story = cap_story()
+    assert title == "OK TO SEND?"
+    assert "Unable to calculate fee: 1 input(s) haven't provided UTXO." in story
+    assert "Partly Signed Already: 1 input(s) provided were already completely signed" in story
+    assert "Limited Signing" not in story
+    press_cancel()
+
+
+@pytest.mark.parametrize("segwit_in", [True, False])
+@pytest.mark.parametrize("idx_missing", [1, 3, 4])
+def test_own_utxo_missing(segwit_in, idx_missing, dev, fake_txn, start_sign, cap_story, end_sign,
+                          press_cancel, need_keypress, pick_menu_item, press_right):
+    def hack(psbt):
+        # no utxo provided for our input
+        psbt.inputs[idx_missing].utxo = None
+        psbt.inputs[idx_missing].witness_utxo = None
 
     psbt = fake_txn(5, 2, dev.master_xpub, segwit_in=segwit_in, psbt_hacker=hack)
     start_sign(psbt)
     time.sleep(.1)
     title, story = cap_story()
     assert title == "Failure"
-    assert "Missing own UTXO(s)" in story
+    assert f"i{idx_missing}: Missing own UTXO" in story
+    assert "Cannot determine value being signed" in story
     press_cancel()
 
 def _replace_input_utxo_with_witness_utxo(psbt, idx):
@@ -2146,7 +2186,7 @@ def test_foreign_legacy_witness_utxo_only_ok(dev, fake_txn, start_sign, cap_stor
     assert title == "OK TO SEND?"
     assert "Limited Signing" in story
     assert "Unable to calculate fee" in story
-    assert "Some input(s) provided unverified witness UTXO(s): 1" in story
+    assert "1 input(s) provided unverified witness UTXO(s)." in story
     assert "Legacy input #1 requires non-witness UTXO" not in story
     signed = end_sign(accept=True)
     assert signed != psbt
@@ -2176,7 +2216,7 @@ def test_mismatched_p2sh_witness_program_unverified(dev, fake_txn, start_sign,
     assert title == "OK TO SEND?"
     assert "Limited Signing" in story
     assert "Unable to calculate fee" in story
-    assert "Some input(s) provided unverified witness UTXO(s): 1" in story
+    assert "1 input(s) provided unverified witness UTXO(s)." in story
     assert "Network fee" not in story
     signed = end_sign(accept=True)
     assert signed != psbt
@@ -2194,7 +2234,7 @@ def test_presigned_own_legacy_witness_utxo_only_ok(dev, fake_txn, start_sign, ca
     assert title == "OK TO SEND?"
     assert "Partly Signed Already" in story
     assert "Unable to calculate fee" in story
-    assert "Some input(s) provided unverified witness UTXO(s): 1" in story
+    assert "1 input(s) provided unverified witness UTXO(s)." in story
     assert "Legacy input #1 requires non-witness UTXO" not in story
     signed = end_sign(accept=True)
     assert signed != psbt
@@ -3852,7 +3892,7 @@ def test_txin_explorer(chain, addr_fmt, fake_txn, start_sign, settings_set, txin
 ])
 def test_txout_explorer_op_return(finalize, data, fake_txn, start_sign, cap_story, is_q1,
                                   need_keypress, press_cancel, press_select, end_sign,
-                                  cap_screen_qr, cap_screen, pick_menu_item):
+                                  cap_screen_qr, cap_screen, pick_menu_item, press_right):
     psbt = fake_txn(1, 20, segwit_in=False, op_return=data)
     start_sign(psbt, finalize=finalize)
     time.sleep(.1)
@@ -3876,7 +3916,7 @@ def test_txout_explorer_op_return(finalize, data, fake_txn, start_sign, cap_stor
     # OP_RETURN is put at the end of output list (fake_txn)
     # 20 normal outputs, all OP_RETURN on last page
     for _ in range(2):
-        need_keypress(KEY_RIGHT if is_q1 else "9")
+        press_right()
 
     time.sleep(.1)
     _, story = cap_story()
@@ -3902,7 +3942,7 @@ def test_txout_explorer_op_return(finalize, data, fake_txn, start_sign, cap_stor
             assert len(d) > too_big
             qr_list.append(None)
 
-        need_keypress(KEY_RIGHT if is_q1 else "9")
+        press_right()
         time.sleep(.5)
 
     press_cancel()  # QR code on screen - exit
@@ -4648,7 +4688,7 @@ def test_tx_explorer_goto_idx_single_item_yikes(mi, fake_txn, start_sign, cap_st
 
 def test_tx_explorer_goto_idx(fake_txn, start_sign, cap_story, use_testnet, need_keypress,
                               pick_menu_item, cap_screen, enter_number, press_cancel, is_q1,
-                              goto_home):
+                              goto_home, press_left):
     use_testnet()
     num_ins = 27
     num_outs = 32
@@ -4697,7 +4737,7 @@ def test_tx_explorer_goto_idx(fake_txn, start_sign, cap_story, use_testnet, need
     assert title == f"4-{4 + 10 - 1}"
 
     # try to move left
-    need_keypress(KEY_LEFT if is_q1 else "7")
+    press_left()
 
     time.sleep(.1)
     title, story = cap_story()
@@ -5162,5 +5202,43 @@ def test_psram_write_counter_covers_txn_output_region(sim_exec, sim_eval):
     sim_exec("from glob import PSRAM; import version; PSRAM.write(version.MAX_TXN_LEN, bytes(100))")
     sim_exec("from glob import PSRAM; PSRAM.write(3 * 1024 * 1024, bytes(100))")
     assert int(sim_eval("__import__('glob').PSRAM.psram_write_count")) == start + 2
+
+
+@pytest.mark.parametrize("num_presigned", [1, 5])
+def test_presigned_warning(num_presigned, fake_txn, start_sign, end_sign, cap_story, need_keypress,
+                           pick_menu_item, press_right, press_cancel):
+
+    def hack(psbt):
+        for i in range(num_presigned):
+            for pk, pth in psbt.inputs[i].bip32_paths.items():
+                if pth[:4].hex() == '0f056943':
+                    # our key - add dummy signature
+                    psbt.inputs[i].part_sigs[pk] = 71 * b"a"
+                    break
+
+    psbt = fake_txn(6, 1, psbt_hacker=hack)
+    start_sign(psbt)
+    title, story = cap_story()
+    assert "warning" in story
+    assert f"Partly Signed Already: {num_presigned} input(s) provided were already completely signed" in story
+
+    need_keypress("2")  # tx explorer
+    pick_menu_item("Inputs")
+
+    # last only is without our key
+    for i in range(6):
+        time.sleep(.1)
+        _, story = cap_story()
+        if i <= (num_presigned - 1):
+            assert "Input fully signed" in story
+        else:
+            assert "Input fully signed" not in story
+
+        press_right()
+
+    press_cancel()  # input
+    press_cancel()  # tx expl menu
+
+    end_sign(accept=True)
 
 # EOF
