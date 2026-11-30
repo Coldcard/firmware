@@ -743,15 +743,12 @@ def test_wif_store_sign_bip322_por(num_ins, addr_fmt, bip322_txn, goto_home, pic
     if num_ins == 1:
         assert "Proof of Reserves" not in story
         assert "Amount " not in story
-        assert "1 input" not in story
+        assert "1 input\n" not in story  # summary line, excluding the WIF warning
         assert "1 output" not in story
     assert msg.decode() in story
     assert "Message Hash:" not in story
     assert "warning" in story
-    if num_ins == 1:
-        assert "WIF store: 0" in story
-    else:
-        assert f"WIF store: {', '.join([str(i) for i in range(num_ins)])}" in story
+    assert f"{num_ins} input(s) use key from the WIF store." in story
     signed = end_sign()
     bip322_verify(signed)
 
