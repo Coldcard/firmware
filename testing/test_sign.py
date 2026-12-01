@@ -4950,6 +4950,32 @@ def test_fake_txn_spend_p2pk(mode, finalize, fake_txn, start_sign, end_sign, cap
         assert sig_keys and all(len(k) == expect_pk_len for k in sig_keys)
 
 
+@pytest.mark.parametrize('wrapped', [False, True])
+def test_uncompressed_segwit_change_rejected(wrapped, fake_txn, try_sign):
+    style = 'p2wpkh-p2sh' if wrapped else 'p2wpkh'
+    normal = fake_txn(1, 2, segwit_in=True, outstyles=['p2pkh', style],
+                      change_outputs=[1], psbt_v2=False)
+    try_sign(normal, accept=True)
+
+    po = BasicPSBT().parse(fake_txn(1, 2, segwit_in=True,
+                                    outstyles=['p2pkh', 'p2pk-uncompressed'],
+                                    change_outputs=[1], psbt_v2=False))
+    pubkey, path = po.outputs[1].bip32_paths.popitem()
+    assert len(pubkey) == 65
+    redeem = b'\x00\x14' + hash160(pubkey)
+    spk = (b'\xa9\x14' + hash160(redeem) + b'\x87') if wrapped else redeem
+    po.outputs[1].bip32_paths = {pubkey: path}
+    po.outputs[1].redeem_script = redeem if wrapped else None
+
+    txn = CTransaction()
+    txn.deserialize(BytesIO(po.txn))
+    txn.vout[1].scriptPubKey = spk
+    po.txn = txn.serialize()
+
+    with pytest.raises(CCProtoError, match='SegWit change requires compressed pubkey'):
+        try_sign(po.as_bytes(), accept=False)
+
+
 @pytest.mark.parametrize('mode', ['compressed', 'uncompressed'])
 @pytest.mark.parametrize('change', [True, False])
 def test_p2pk_change_output_renders(mode, change, fake_txn, start_sign, cap_story, dev,
