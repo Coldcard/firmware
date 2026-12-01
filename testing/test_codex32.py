@@ -1,6 +1,6 @@
 # (c) Copyright 2026 by Coinkite Inc. This file is covered by license found in COPYING-CC.
 
-import itertools, os, pytest, re, sys, time
+import hmac, itertools, os, pytest, re, sys, time
 
 from conftest import enable_nfc
 
@@ -9,7 +9,8 @@ sys.path.append('../shared')
 from bip32 import BIP32Node, PrvKeyNode
 from charcodes import KEY_NFC, KEY_QR
 from ckcc.protocol import CCProtocolPacker
-from codex32 import CHARSET, IDX_ORDER, SECRET, UX_CHARSET, Share, generate_share
+from codex32 import (CHARSET, IDX_ORDER, SECRET, UX_CHARSET, Share, generate_share,
+                     share_payload)
 from constants import simulator_fixed_tprv, simulator_fixed_words
 from helpers import prandom
 from mnemonic import Mnemonic
@@ -2077,3 +2078,62 @@ def test_shamir_split_unsupported_master_size(size, reset_seed_words, set_encode
     assert 'MS1 requires a 128, 256 or 512-bit master seed.' in story
     assert sim_exec('from utils import B2A; RV.write(B2A(pa.fetch()))') == encoded.hex()
     reset_seed_words()
+
+
+def _hmac_sha512(key, msg):
+    return hmac.digest(key, msg, 'sha512')
+
+
+def test_share_payload_vectors():
+    # Zero noise leaves only the HMAC term: reproducible shares for BIP-93 vector 3.
+    seed = bytes.fromhex('ffeeddccbbaa99887766554433221100')
+    secret = Share.from_seed(seed, 'ms', 'cash', SECRET, 3)
+    nchars = len(secret.payload)
+    basis = [secret]
+    for idx in 'ac':
+        payload = share_payload(_hmac_sha512, seed, 'ms', 3, 'cash', idx, bytes(nchars))
+        basis.append(Share('ms', 'cash', payload, idx, 3))
+
+    assert [s.to_string(False) for s in basis[1:]] == [
+        'ms13casha9dq030j4z6lchy446qk9cacf42q027wktuxek6u',
+        'ms13cashc3ghvrw4fu0ggry3grfjymavw8cv7lammgg7c2yu',
+    ]
+    assert [generate_share(basis, idx).to_string(False) for idx in 'def'] == [
+        'ms13cashdatdrrm8nk70qr4825xzh4z493clpgjj7j6km5m9',
+        'ms13cashekhsynwdjvn7hxhwaahv9l5p7fgyez4r822rxg75',
+        'ms13cashfw3agp6c5chw0jxuzn3chjtvjd6mhqel0nvny2ld',
+    ]
+
+
+def test_share_payload_noise_and_binding():
+    seed = os.urandom(64)
+    nchars = len(Share.from_seed(seed, 'ms', 'name', SECRET, 2).payload)
+    base = share_payload(_hmac_sha512, seed, 'ms', 2, 'name', 'a', bytes(nchars))
+
+    # noise is XORed onto the HMAC term character by character
+    noise = os.urandom(nchars)
+    mixed = share_payload(_hmac_sha512, seed, 'ms', 2, 'name', 'a', noise)
+    assert [CHARSET.index(c) for c in mixed] == \
+        [CHARSET.index(c) ^ (n & 31) for c, n in zip(base, noise)]
+
+    # every header field and the secret select an unrelated payload
+    for args in ((seed, 'cx', 2, 'name', 'a'), (seed, 'ms', 3, 'name', 'a'),
+                 (seed, 'ms', 2, 'namf', 'a'), (seed, 'ms', 2, 'name', 'c'),
+                 (os.urandom(64), 'ms', 2, 'name', 'a')):
+        assert share_payload(_hmac_sha512, *args, bytes(nchars)) != base
+
+
+@pytest.mark.parametrize('size', [16, 24, 32, 64])
+@pytest.mark.parametrize('threshold', [2, 3, 9])
+def test_share_payload_recovery(size, threshold):
+    seed = os.urandom(size)
+    secret = Share.from_seed(seed, 'ms' if size != 24 else 'cw', 'name', SECRET, threshold)
+    basis = [secret]
+    for idx in IDX_ORDER[1:threshold]:
+        noise = os.urandom(len(secret.payload))
+        payload = share_payload(_hmac_sha512, seed, secret.hrp, threshold, 'name', idx, noise)
+        basis.append(Share(secret.hrp, 'name', payload, idx, threshold))
+    shares = basis[1:] + [generate_share(basis, idx) for idx in IDX_ORDER[threshold:10]]
+    for combo in itertools.islice(itertools.combinations(shares, threshold), 20):
+        recovered = generate_share(list(combo), SECRET)
+        assert recovered.to_seed_and_pad() == (seed, 0)

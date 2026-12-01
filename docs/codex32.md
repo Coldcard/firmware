@@ -212,6 +212,14 @@ Choose between two and nine total shares, then a threshold between two and the
 total. Every split uses fresh randomness and chooses its own ID independently
 of the fixed `SEED` ID used for standalone MS1 backups.
 
+Each random share is fresh device randomness XORed with an HMAC-SHA512 of the
+secret being split, bound to the share's prefix, threshold, ID, index and
+length. With working randomness the shares are uniformly random, as BIP-93
+requires. Should the random number generator ever fail or become predictable,
+fewer than the threshold shares still do not reveal the secret: predicting a
+share also requires the secret itself. The result is an ordinary BIP-93 share
+set; recovery is unchanged.
+
 A split creates a new set with zero padding on its secret `S`. The original
 wallet remains unchanged, but shares from an earlier set cannot be mixed with
 these shares.

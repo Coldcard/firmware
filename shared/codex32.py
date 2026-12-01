@@ -235,6 +235,19 @@ class Share:
         value = self.hrp + SEPARATOR + self.data() + self.checksum()
         return value.upper() if upper else value
 
+SHARE_TAG = b"codex32/share/v1"
+
+def share_payload(hmac_sha512, secret, hrp, threshold, uid, index, noise):
+    # Payload of a random initial share: device noise XOR an HMAC of the secret
+    # being split. Uniform and independent of the secret when the noise is good;
+    # still unpredictable to fewer than threshold holders when it is not.
+    nchars = len(noise)
+    info = SHARE_TAG + ("%s1%d%s%s" % (hrp, threshold, uid, index)).encode() + bytes([nchars])
+    mask = b""
+    while len(mask) < nchars:
+        mask += hmac_sha512(secret, info + bytes([len(mask) // 64]))
+    return "".join(CHARSET[(a ^ b) & 31] for a, b in zip(mask, noise))
+
 def generate_share(shares, share_index):
     assert shares, "no shares"
     share_index = share_index.lower()

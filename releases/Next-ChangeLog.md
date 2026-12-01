@@ -7,6 +7,10 @@ your addition and anything else already in this file.**
 
 # Shared Improvements - Both Mk and Q
 
+- Enhancement: Shamir Split mixes an HMAC-SHA512 of the secret into every random
+  Codex32 share, so a failed or predictable random number generator can no longer
+  let fewer than the threshold shares reveal the secret.
+
 - Bugfix: Restore Backup now verifies whether a seed write succeeded after a bootloader
   AE_FAIL before aborting, avoiding a half-restored device with seed written but settings
   missing.

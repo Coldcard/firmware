@@ -2754,7 +2754,8 @@ async def show_shamir_share(value, uid, intro=None, ephemeral=None):
 
 async def codex32_shamir_split(*a):
     import ngu, stash
-    from codex32 import MS_HRP, CX_HRP, CW_HRP, CHARSET, IDX_ORDER, SECRET, Share, generate_share
+    from codex32 import (MS_HRP, CX_HRP, CW_HRP, CHARSET, IDX_ORDER, SECRET, Share,
+                         generate_share, share_payload)
     from glob import dis
 
     words = settings.get('words', True)
@@ -2819,25 +2820,28 @@ async def codex32_shamir_split(*a):
         uid = ''.join(CHARSET[b & 31] for b in ngu.random.bytes(4))
         with stash.SensitiveValues(enforce_delta=True) as sv:
             if sv.mode == 'words':
-                secret_share = Share.from_seed(sv.raw, CW_HRP, uid, SECRET, threshold)
+                secret = sv.raw
+                secret_share = Share.from_seed(secret, CW_HRP, uid, SECRET, threshold)
             elif sv.mode == 'master':
                 assert len(sv.raw) in (16, 32, 64), 'MS1 requires a 128, 256 or 512-bit master seed.'
-                secret_share = Share.from_seed(sv.raw, MS_HRP, uid, SECRET, threshold)
+                secret = sv.raw
+                secret_share = Share.from_seed(secret, MS_HRP, uid, SECRET, threshold)
             else:
                 # CX1 - root key - stripped from metadata
                 secret = sv.node.chain_code() + sv.node.privkey()
                 sv.register(secret)
                 secret_share = Share.from_seed(secret, CX_HRP, uid, SECRET, threshold)
 
-        basis = [secret_share]
-        shares = []
-        for pos in range(1, threshold):
-            index = IDX_ORDER[pos]
-            payload = ''.join(CHARSET[b & 31]
-                              for b in ngu.random.bytes(len(secret_share.payload)))
-            share = Share(secret_share.hrp, uid, payload, index, threshold)
-            basis.append(share)
-            shares.append(share.to_string())
+            basis = [secret_share]
+            shares = []
+            for pos in range(1, threshold):
+                index = IDX_ORDER[pos]
+                noise = ngu.random.bytes(len(secret_share.payload))
+                payload = share_payload(ngu.hmac.hmac_sha512, secret, secret_share.hrp,
+                                        threshold, uid, index, noise)
+                share = Share(secret_share.hrp, uid, payload, index, threshold)
+                basis.append(share)
+                shares.append(share.to_string())
 
         for pos in range(threshold, count + 1):
             shares.append(generate_share(basis, IDX_ORDER[pos]).to_string())

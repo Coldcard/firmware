@@ -5,7 +5,7 @@ import chains, ngu
 from ubinascii import unhexlify as a2b_hex
 from utils import B2A, deserialize_secret
 from codex32 import (CHARSET, SECRET, Share, bech32_to_array, codex32_verify_checksum,
-                     generate_share)
+                     generate_share, share_payload)
 from stash import SecretStash
 
 
@@ -378,6 +378,19 @@ for original in originals:
 
 assert generate_share(originals, SECRET).to_string() == \
     generate_share(round_tripped, SECRET).to_string()
+
+# Hedged split payloads: with zero noise, ngu's HMAC-SHA512 must reproduce the
+# host vectors in testing/test_codex32.py::test_share_payload_vectors.
+seed = a2b_hex('ffeeddccbbaa99887766554433221100')
+hedged = [Share.from_seed(seed, 'ms', 'cash', SECRET, 3)]
+for idx in 'ac':
+    payload = share_payload(ngu.hmac.hmac_sha512, seed, 'ms', 3, 'cash', idx, bytes(26))
+    hedged.append(Share('ms', 'cash', payload, idx, 3))
+assert hedged[1].to_string(False) == 'ms13casha9dq030j4z6lchy446qk9cacf42q027wktuxek6u'
+assert hedged[2].to_string(False) == 'ms13cashc3ghvrw4fu0ggry3grfjymavw8cv7lammgg7c2yu'
+assert generate_share(hedged, 'f').to_string(False) == \
+    'ms13cashfw3agp6c5chw0jxuzn3chjtvjd6mhqel0nvny2ld'
+print('Hedged share payload: OK')
 
 print('Codex32: OK')
 
