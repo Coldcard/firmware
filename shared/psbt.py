@@ -520,6 +520,10 @@ class psbtOutputProxy(psbtProxy):
                     self.is_change = False
                     return af
 
+                if (af == AF_P2SH) and witness_script and not redeem_script:
+                    self.is_change = False
+                    return af
+
                 if (af == AF_P2SH) and (redeem_script and witness_script) and \
                         is_wrapped_p2wsh_redeem(redeem_script):
                     # can also check if redeem script hashes to hash160 and compare with scriptPubKey
