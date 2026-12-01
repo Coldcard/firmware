@@ -165,6 +165,9 @@ class WIFStoreMenu(MenuSystem):
         return items
 
     async def detail(self, a, b, item):
+        from utils import wipe_if_deltamode
+        wipe_if_deltamode()
+
         wif, pk, sk = item.arg
         msg = "%s\n\nPrivkey:\n%s\n\nPubkey:\n%s" % (wif, sk, pk)
 
@@ -286,6 +289,9 @@ class WIFStoreMenu(MenuSystem):
             self.update_contents()
 
     async def export_all(self, a, b, item):
+        from utils import wipe_if_deltamode
+        wipe_if_deltamode()
+
         wifs = item.arg
         from export import export_contents
         title = "WIF Store"
