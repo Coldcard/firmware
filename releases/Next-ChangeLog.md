@@ -8,6 +8,8 @@ your addition and anything else already in this file.**
 # Shared Improvements - Both Mk and Q
 
 - Bugfix: WIF Store message signatures are now silently invalidated under a Delta PIN.
+- Bugfix: Do not treat P2SH-P2WSH outputs as bare P2SH multisig change when
+  the redeem script is missing.
 - Bugfix: Restore Backup now verifies whether a seed write succeeded after a bootloader
   AE_FAIL before aborting, avoiding a half-restored device with seed written but settings
   missing.
