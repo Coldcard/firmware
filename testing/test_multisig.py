@@ -4676,6 +4676,31 @@ def test_fully_signed(addr_fmt, num_ins, import_ms_wallet, fake_ms_txn, start_si
 
 
 
+@pytest.mark.parametrize('redeem_matches_utxo', [True, False], ids=['matching', 'mismatched'])
+def test_sign_wrapped_p2wsh_foreign_utxo(redeem_matches_utxo, clear_ms, import_ms_wallet,
+                                       fake_ms_txn, start_sign, wait_for_story, end_sign):
+    clear_ms()
+    keys = import_ms_wallet(2, 2, addr_fmt=AF_P2WSH_P2SH, accept=True)
+    psbt = BasicPSBT().parse(fake_ms_txn(2, 1, 2, keys, inp_af=AF_P2WSH_P2SH, psbt_v2=False))
+    owned, foreign = psbt.inputs
+    foreign.bip32_paths.clear()
+    if not redeem_matches_utxo:
+        # Borrow the other input's matching script pair; keep the foreign UTXO intact.
+        assert owned.redeem_script != foreign.redeem_script
+        foreign.witness_script = owned.witness_script
+        foreign.redeem_script = owned.redeem_script
+
+    start_sign(psbt.as_bytes())
+    _, story = wait_for_story('OK TO SEND?', check_title=True)
+    assert ('Network fee ' in story) == redeem_matches_utxo
+    assert ('Unable to calculate fee' in story) == (not redeem_matches_utxo)
+
+    signed = BasicPSBT().parse(end_sign())
+    assert signed.txn == psbt.txn
+    assert len(signed.inputs[0].part_sigs) == 1
+    assert not signed.inputs[1].part_sigs
+
+
 @pytest.mark.parametrize('addr_fmt', [AF_P2SH, AF_P2WSH, AF_P2WSH_P2SH])
 @pytest.mark.parametrize('M,N', [(1, 1), (1, 2), (2, 3)])
 @pytest.mark.parametrize('include_paths', [True, False, 'claimed_ours'])

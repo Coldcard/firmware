@@ -7,6 +7,8 @@ your addition and anything else already in this file.**
 
 # Shared Improvements - Both Mk and Q
 
+- Bugfix: Prevent hidden miner-fee inflation across signing passes by checking cached
+  UTXO amounts and treating unproven SegWit inputs as unknown for fee calculation.
 - Bugfix: Restore Backup now verifies whether a seed write succeeded after a bootloader
   AE_FAIL before aborting, avoiding a half-restored device with seed written but settings
   missing.
