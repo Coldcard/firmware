@@ -787,18 +787,6 @@ class psbtInputProxy(psbtProxy):
 
         return utxo
 
-    def witness_utxo_is_provably_segwit(self, utxo):
-        af, addr_or_pubkey, addr_is_segwit = utxo.get_address()
-        if addr_is_segwit:
-            return True
-
-        if af != AF_P2SH or not self.redeem_script:
-            return False
-
-        redeem_script = self.get(self.redeem_script)
-        return (is_wrapped_p2wpkh_redeem(redeem_script) or is_wrapped_p2wsh_redeem(redeem_script)) \
-            and hash160(redeem_script) == addr_or_pubkey
-
     def redeem_or_witness_script(self):
         # the script a p2sh/p2wsh input actually spends, as bytes
         # - only meaningful once analyze_input() has run the WIF-store match,
@@ -853,6 +841,10 @@ class psbtInputProxy(psbtProxy):
                 if not self.redeem_script or self.get(self.redeem_script) != expect:
                     # redeem script is the only proof the UTXO is really segwit;
                     # without it the input amount (and fee) cannot be verified
+                    return addr_or_pubkey, subpaths
+                # Return before setting is_segwit so a witness-only amount stays unverified.
+                # Inputs we sign get this check again during wallet validation; foreign inputs skip it.
+                if hash160(expect) != addr_or_pubkey:
                     return addr_or_pubkey, subpaths
 
             if not self.is_segwit and is_wrapped_p2wpkh_redeem(redeem_script) \
@@ -2004,14 +1996,14 @@ class psbtObject(psbtProxy):
 
             assert utxo.nValue >= 0, "negative input value: i%d" % i
             total_in += utxo.nValue
-            if not inp.utxo and not inp.witness_utxo_is_provably_segwit(utxo):
-                unverified_witness_utxo.append(i)
 
             # Work out what kind of input this is, for every input, and then
             # what signing will take and which key we need, for ours.
             # - also validates redeem_script when present
             # - also finds appropriate multisig wallet to be used
             addr_or_pubkey, subpaths = inp.analyze_input(utxo, self)
+            if not inp.utxo and not inp.is_segwit:
+                unverified_witness_utxo.append(i)
             inp.determine_my_signing_key(i, utxo, addr_or_pubkey, subpaths,
                                          self.my_xfp, self, cosign_xfp)
 
@@ -2039,10 +2031,9 @@ class psbtObject(psbtProxy):
                 if is_in:
                     from_wif_store.append(i)
 
-            # iff to UTXO is segwit, then check it's value, and also
-            # capture that value, since it's supposed to be immutable
-            # Proof of Reserves PSBT must not modify history
-            if inp.is_segwit and not self.por322:
+            # Check every supplied amount against any cached value, including
+            # inputs we will not sign. Proof of Reserves must not modify history.
+            if not self.por322:
                 history.verify_amount(txi.prevout, inp.amount, i, ovc)
 
             if self.por322 and (i == 0):
