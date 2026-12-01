@@ -941,9 +941,8 @@ class USBHandler:
         # PSRAM transaction region must be read-only while an approval flow is using it
         # - blocks TOCTOU attack on in-progress transaction signing
         # - firmware upgrade approval starts only after its upload is done
-        # - a new upload may supersede a pending transaction approval (host can
-        #   abandon and replace it via stxn); that case is caught by the
-        #   staged-bytes digest re-check in ApproveTransaction before signing
+        # - a new upload may supersede a pending transaction approval: any write
+        #   invalidates the old approval, and a subsequent stxn starts a fresh one
         UserAuthorizedAction.check_busy((FirmwareUpgradeRequest, ApproveTransaction))
 
         import glob
