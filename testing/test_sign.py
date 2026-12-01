@@ -4,6 +4,7 @@
 #
 
 import time, pytest, os, random, pdb, struct, base64, binascii, itertools, datetime
+from hashlib import sha256
 from ckcc_protocol.protocol import CCProtocolPacker, CCProtoError
 from binascii import b2a_hex, a2b_hex
 from psbt import (BasicPSBT, BasicPSBTInput, BasicPSBTOutput, PSBT_IN_REDEEM_SCRIPT,
@@ -24,6 +25,7 @@ from helpers import xfp2str, seconds2human_readable, hash160
 from msg import verify_message
 from bip32 import BIP32Node
 from constants import ADDR_STYLES, ADDR_STYLES_SINGLE, SIGHASH_MAP, simulator_fixed_xfp, simulator_fixed_tprv
+from public_constants import AF_P2WSH_P2SH
 from txn import *
 from ctransaction import CTransaction, CTxOut, CTxIn, COutPoint
 from ckcc_protocol.constants import STXN_VISUALIZE, STXN_SIGNED
@@ -1345,6 +1347,56 @@ def test_bip143_attack(try_sign, sim_exec, fake_txn, settings_get):
 
     assert 'but PSBT claims' in str(ee), ee
     assert 'Expected 15 but' in str(ee)
+
+
+def test_wrapped_p2wsh_amount_verification(clear_ms, import_ms_wallet, fake_ms_txn, fake_txn, sim_exec,
+                                           start_sign, end_sign, cap_story, try_sign):
+    def spoof_wrapped_input(raw, idx):
+        po = BasicPSBT().parse(raw)
+        inp = po.inputs[idx]
+        redeem = b'\x00\x20' + sha256(inp.witness_script).digest()
+        spk = b'\xa9\x14' + hash160(redeem) + b'\x87'
+        inp.redeem_script = redeem
+        inp.witness_utxo = CTxOut(1000, spk).serialize()
+        inp.witness_script = None
+        inp.bip32_paths = {}
+        return po.as_bytes()
+
+    sim_exec('import history; history.OutptValueCache.clear()')
+    clear_ms()
+    keys = import_ms_wallet(2, 2, accept=True)
+    base = fake_ms_txn(2, 2, 2, keys, outvals=[50_000_000, 49_990_000],
+                       outstyles=['p2wsh'], change_outputs=[1])
+
+    wrapped_keys = import_ms_wallet(2, 2, name='Wrapped', addr_fmt=AF_P2WSH_P2SH, accept=True)
+    valid = fake_ms_txn(2, 2, 2, wrapped_keys, outvals=[100_000_000, 99_990_000],
+                        outstyles=['p2wsh'], change_outputs=[1], inp_af=AF_P2WSH_P2SH)
+    start_sign(valid)
+    time.sleep(.1)
+    _, story = cap_story()
+    assert 'Unable to calculate fee' not in story
+    end_sign()
+
+    # Ordinary legacy signing remains a no-op against a non-empty cache.
+    try_sign(fake_txn(1, 1, segwit_in=False), accept=True)
+    sim_exec('import history; history.OutptValueCache.clear()')
+
+    pass1 = spoof_wrapped_input(base, 1)
+    start_sign(pass1)
+    time.sleep(.1)
+    title, story = cap_story()
+    assert title == 'OK TO SEND?'
+    assert 'Unable to calculate fee' in story
+    assert 'unverified witness UTXO(s): 1' in story
+    end_sign()
+
+    pass2 = spoof_wrapped_input(base, 0)
+    with pytest.raises(CCProtoError) as ee:
+        try_sign(pass2, accept=False)
+    assert 'Input#0: Expected 1 but PSBT claims 0.00001 XTN' in str(ee.value)
+
+    sim_exec('import history; history.OutptValueCache.clear()')
+
 
 def spend_outputs(funding_psbt, finalized_txn, tweaker=None):
     # take details from PSBT that created a finalized txn (also provided)
