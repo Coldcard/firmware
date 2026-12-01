@@ -40,6 +40,10 @@ TX_VER_ERR = "bad txn version"
 NO_KEY_ERR = "None of the keys involved in this transaction belong to this Coldcard"
 MAX_FUTURE_BLOCKS = const(10 * 365 * 144)       # 10 years
 
+
+def is_compressed_pubkey(pk):
+    return len(pk) == 33 and pk[0] in (0x02, 0x03)
+
 # single sha256 of b'BIP0322-signed-message'
 BIP322_TAG_HASH = b'te\x84\xa1\x87/\xa1\x00AUN\xff\xa08\xd6\x12IB\xddy\xb4\xe5\x8aL\xda\x18N\x13\xdb\xe6,I'
 
@@ -486,6 +490,8 @@ class psbtOutputProxy(psbtProxy):
                 if not is_segwit and is_wrapped_p2wpkh_redeem(redeem_script) and \
                         txo.scriptPubKey == target_spk:
                     # it's actually segwit p2wpkh inside p2sh
+                    if not is_compressed_pubkey(expect_pubkey):
+                        raise FraudulentChangeOutput(out_idx, "SegWit change requires compressed pubkey")
                     pkh = redeem_script[2:22]
                     expect_pkh = hash160(expect_pubkey)
                 else:
@@ -575,6 +581,8 @@ class psbtOutputProxy(psbtProxy):
         elif af in [AF_CLASSIC, AF_P2WPKH]:
             # input is hash160 of a single public key
             assert len(addr_or_pubkey) == 20
+            if af == AF_P2WPKH and not is_compressed_pubkey(expect_pubkey):
+                raise FraudulentChangeOutput(out_idx, "SegWit change requires compressed pubkey")
             expect_pkh = hash160(expect_pubkey)
         else:
             # we don't know how to "solve" this type of input
