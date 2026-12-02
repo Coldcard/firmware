@@ -17,6 +17,7 @@ from notes import NoteContentBase
 from sffile import SFFile
 from multisig import MultisigWallet
 from stash import SensitiveValues, SecretStash, blank_object
+from hedge import hedged_bytes, hedged_keypair
 
 # One page github-hosted static website that shows QR based on URL contents pushed by NFC
 KT_DOMAIN = 'keyteleport.com'
@@ -75,8 +76,8 @@ We will re-use same values as last try, unless you press (R) for new values to b
             kp = ngu.secp256k1.keypair(a2b_hex(rx_key))
 
     if not rx_key:
-        # pick a random key pair, just for this session
-        kp = ngu.secp256k1.keypair()
+        # pick a key pair, just for this session (Self-Hedging if we hold a secret)
+        kp = hedged_keypair(b'kt-rx')
 
         settings.set("ktrx", b2a_hex(kp.privkey()))
         settings.save()
@@ -195,13 +196,16 @@ async def kt_do_send(rx_pubkey, dtype, raw=None, obj=None, prefix=b'', rx_label=
     cleartext = dtype.encode() + (raw or json.dumps(obj).encode())
     dis.progress_bar_show(0.1)
 
+    # Self-Hedging: both keys protect the payload, so bind them to it and the receiver
+    context = rx_pubkey + ngu.hash.sha256s(cleartext)
+
     # Pick and show noid key to sender
-    noid_key, txt = pick_noid_key()
+    noid_key, txt = pick_noid_key(context)
 
     dis.progress_bar_show(0.25)
 
     # all new EC key
-    my_keypair = kp or ngu.secp256k1.keypair()
+    my_keypair = kp or hedged_keypair(b'kt-send', context)
 
     dis.progress_bar_show(0.75)
 
@@ -222,11 +226,11 @@ async def kt_do_send(rx_pubkey, dtype, raw=None, obj=None, prefix=b'', rx_label=
         from actions import goto_top_menu
         goto_top_menu()
     
-def pick_noid_key():
+def pick_noid_key(context=b''):
     # pick an 40 bit password, shown as base32
     # - on rx, libngu base32 decoder will convert '018' into 'OLB'
     # - but a little tempted to removed vowels here?
-    k = ngu.random.bytes(5)
+    k = hedged_bytes(b'kt-noid', 5, context)
     txt = b32encode(k).upper()
 
     return k, txt

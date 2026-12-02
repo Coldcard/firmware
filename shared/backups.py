@@ -13,7 +13,7 @@ from uio import StringIO, BytesIO
 import seed
 from glob import settings
 from pincodes import pa, BootloaderError
-from hedge import hedged_bytes
+from hedge import hedged_bytes, hedged_keypair
 
 # we make passwords with this number of words
 num_pw_words = const(12)
@@ -747,8 +747,8 @@ async def clone_start(*a):
 file with an ephemeral public key will be written.''' % OK)
     if ch != 'y': return
 
-    # pick a random key pair, just for this cloning session
-    pair = ngu.secp256k1.keypair()
+    # pick a key pair, just for this cloning session (Self-Hedging if we hold a secret)
+    pair = hedged_keypair(b'clone-rx')
     my_pubkey = pair.pubkey().to_bytes(False)
 
     # write to SD Card, fixed filename for ease of use
@@ -858,8 +858,8 @@ async def clone_write_data(*a):
     if not await confirm_tmp_in_effect("clone"):
         return
 
-    # pick our own temp keys for this encryption
-    pair = ngu.secp256k1.keypair()
+    # pick our own temp keys for this encryption; Self-Hedging, bound to the receiver
+    pair = hedged_keypair(b'clone-tx', his_pubkey)
     my_pubkey = pair.pubkey().to_bytes(False)
     session_key = pair.ecdh_multiply(his_pubkey)
 

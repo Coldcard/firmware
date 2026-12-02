@@ -821,8 +821,9 @@ class USBHandler:
         import glob
         glob.ALLOWED_DOWNLOAD = None
 
-        # pick a random key pair, just for this session
-        pair = ngu.secp256k1.keypair()
+        # pick a key pair, just for this session; Self-Hedging, bound to the host's key
+        from hedge import hedged_keypair
+        pair = hedged_keypair(b'usb-ecdh', his_pubkey)
         my_pubkey = pair.pubkey().to_bytes(True)        # un-compressed
 
         #print('my pubkey = ' + str(b2a_hex(my_pubkey)))
