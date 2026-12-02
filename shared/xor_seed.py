@@ -6,6 +6,7 @@
 # - all combination of partial XOR seed phrases are working wallets
 #
 import ngu, bip39, version
+from hedge import hedged_bytes
 from ux import ux_show_story, the_ux, ux_confirm, ux_dramatic_pause
 from ux import show_qr_code, ux_render_words, OK
 from seed import word_quiz, WordNestMenu, set_seed_value, set_ephemeral_seed, seed_vault_iter
@@ -75,8 +76,9 @@ Otherwise, press {ok} to continue.'''.format(n=num_parts, ok=OK), escape='2')
         parts = []
         for i in range(num_parts-1):
             if use_rng:
-                here = ngu.random.bytes(vlen)
-                assert len(set(here)) > 4       # TRNG failure?
+                # Self-Hedging: random parts still depend on the secret they hide
+                here = hedged_bytes(b'xor-part', vlen, b'%d of %d' % (i, num_parts),
+                                    secret=raw_secret)
                 mask = ngu.hash.sha256d(here)
             else:
                 mask = ngu.hash.sha256d(b'Batshitoshi ' + raw_secret

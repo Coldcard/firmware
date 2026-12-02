@@ -7,6 +7,13 @@ your addition and anything else already in this file.**
 
 # Shared Improvements - Both Mk and Q
 
+- Enhancement: Self-Hedging: no secret rests on the RNG alone. Codex32 Shamir
+  Split shares, random Seed XOR parts, backup passwords (with 7z salt and IV),
+  and the ephemeral keys of Key Teleport, Clone and USB encryption now mix the
+  secret they protect into the device randomness (HKDF-SHA512), so a predictable
+  RNG can no longer expose the seed through them. Formats are unchanged. See
+  [Self-Hedging](../docs/self-hedging.md).
+
 - Bugfix: Restore Backup now verifies whether a seed write succeeded after a bootloader
   AE_FAIL before aborting, avoiding a half-restored device with seed written but settings
   missing.

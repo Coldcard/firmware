@@ -18,9 +18,6 @@ from uio import BytesIO
 def masked_crc(bits):
     return crc32(bits) & 0xffffffff
 
-def urandom(l):
-    return ngu.random.bytes(l)
-
 def encode_utf_16_le(s):
     # emulate: str.encode('utf-16-le')
     # by assuming ascii values
@@ -209,12 +206,15 @@ class SectionHeader(namedtuple('SectionHeader', ['offset', 'size', 'crc' ])):
 
 
 class Builder(object):
-    def __init__(self, password=None, salt_len=16, iv_len=16, rounds_pow=13, progress_fcn=None):
+    def __init__(self, password=None, salt_len=16, iv_len=16, rounds_pow=13, progress_fcn=None,
+                 context=b''):
         self.rounds_pow = rounds_pow            # standard is 19, 16 and 17 work fine
 
         if password:
-            self.salt = urandom(salt_len)
-            self.iv = urandom(iv_len)
+            # Self-Hedging; context (e.g. the content digest) keeps them unique without an RNG
+            from hedge import hedged_bytes
+            self.salt = hedged_bytes(b'7z-salt', salt_len, context)
+            self.iv = hedged_bytes(b'7z-iv', iv_len, context)
 
             self.key = self.calculate_key(password, progress_fcn)
 

@@ -210,7 +210,9 @@ split and explains what recovery will restore.
 
 Choose between two and nine total shares, then a threshold between two and the
 total. Every split uses fresh randomness and chooses its own ID independently
-of the fixed `SEED` ID used for standalone MS1 backups.
+of the fixed `SEED` ID used for standalone MS1 backups. The random shares are
+[Self-Hedged](self-hedging.md): the secret being split is mixed into them, so
+they do not expose it even if the device's randomness were predictable.
 
 A split creates a new set with zero padding on its secret `S`. The original
 wallet remains unchanged, but shares from an earlier set cannot be mixed with
