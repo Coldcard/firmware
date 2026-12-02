@@ -22,6 +22,7 @@ freeze_as_mpy('', [
 	'flow.py',
 	'ftux.py',
 	'glob.py',
+	'hedge.py',
 	'history.py',
 	'imptask.py',
 	'login.py',
