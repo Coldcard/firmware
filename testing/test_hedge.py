@@ -7,6 +7,7 @@ import pytest
 
 sys.path.append('../shared')
 
+from codex32 import CHARSET, IDX_ORDER, SECRET, Share, generate_share
 from hedge import SALT, mix
 
 # zero noise: the mask alone; secret = bytes(range(32))
@@ -80,5 +81,25 @@ def test_good_noise_dominates():
     secret, noise = os.urandom(32), os.urandom(48)
     mask = mix(mac, secret, b'p', b'', bytes(48))
     assert mix(mac, secret, b'p', b'', noise) == bytes(a ^ b for a, b in zip(noise, mask))
+
+
+@pytest.mark.parametrize('size', [16, 32, 64])
+@pytest.mark.parametrize('threshold', [2, 3, 9])
+@pytest.mark.parametrize('dead_rng', [False, True])
+def test_codex32_split_recovers(size, threshold, dead_rng):
+    # the Shamir split loop of actions.codex32_shamir_split, with the hedge
+    seed = os.urandom(size)
+    secret_share = Share.from_seed(seed, 'ms', 'name', SECRET, threshold)
+    nchars = len(secret_share.payload)
+    basis = [secret_share]
+    for idx in IDX_ORDER[1:threshold]:
+        header = ('ms1%dname%s' % (threshold, idx)).encode()
+        noise = bytes(nchars) if dead_rng else os.urandom(nchars)
+        rnd = mix(mac, seed, b'codex32-share', header, noise)
+        payload = ''.join(CHARSET[b & 31] for b in rnd)
+        basis.append(Share('ms', 'name', payload, idx, threshold))
+    shares = basis[1:] + [generate_share(basis, i) for i in IDX_ORDER[threshold:10]]
+    for combo in (shares[:threshold], shares[-threshold:]):
+        assert generate_share(list(combo), SECRET).to_seed_and_pad() == (seed, 0)
 
 # EOF
