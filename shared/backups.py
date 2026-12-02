@@ -13,6 +13,7 @@ from uio import StringIO, BytesIO
 import seed
 from glob import settings
 from pincodes import pa, BootloaderError
+from hedge import hedged_bytes
 
 # we make passwords with this number of words
 num_pw_words = const(12)
@@ -335,7 +336,10 @@ async def pick_backup_password(write_sflash=False, secret_opt=False, what="money
     # Pick a password: like bip39 but no checksum word
     #
     while 1:
-        b = ngu.random.bytes(32)
+        # Self-Hedging: the password guards the secret, so the secret is mixed in. With a
+        # predictable RNG the backup is then encrypted under a key derived from the secret it
+        # holds; no attack is known on that, and it beats a password an attacker can predict.
+        b = hedged_bytes(b'backup-pw', 32)
         # b2a_words(32 bytes) gives 24 BIP39 words. Keep the leading 12 by dropping the tail,
         # which includes checksum bits; this is a wordlist password, not a valid BIP39 mnemonic.
         # * keep pwd as a string for the encryption/settings paths
@@ -393,7 +397,8 @@ async def bkpw_workflow():
 def encrypt_7z_data(password, body, ext="txt"):
     from glob import dis
 
-    zz = compat7z.Builder(password=password, progress_fcn=dis.progress_bar_show)
+    zz = compat7z.Builder(password=password, progress_fcn=dis.progress_bar_show,
+                          context=ngu.hash.sha256s(body))
     zz.add_data(body)
 
     # pick random filename, but ending in 'ext'
