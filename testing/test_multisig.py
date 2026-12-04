@@ -1544,6 +1544,37 @@ def test_junk_p2sh_p2wsh_redeem_script_rejected(clear_ms, import_ms_wallet,
 
     assert "Missing/bad redeem script for input #0" in str(exc.value)
 
+def test_wrapped_change_requires_redeem_script(clear_ms, import_ms_wallet, fake_ms_txn,
+                                               start_sign, cap_story, end_sign):
+    clear_ms()
+    keys = import_ms_wallet(2, 2, addr_fmt=AF_P2SH, accept=True)
+    normal = fake_ms_txn(1, 2, 2, keys, outstyles=['p2wsh'], change_outputs=[1],
+                         inp_af=AF_P2SH, psbt_v2=False)
+    start_sign(normal)
+    time.sleep(.1)
+    _, story = cap_story()
+    assert 'Change back:' in story
+    end_sign()
+
+    po = BasicPSBT().parse(normal)
+    witness_script = po.outputs[1].redeem_script
+    wrapped_redeem = b'\x00\x20' + sha256(witness_script).digest()
+    spk = b'\xa9\x14' + hash160(wrapped_redeem) + b'\x87'
+    po.outputs[1].witness_script = witness_script
+    po.outputs[1].redeem_script = None
+    txn = CTransaction()
+    txn.deserialize(BytesIO(po.txn))
+    txn.vout[1].scriptPubKey = spk
+    po.txn = txn.serialize()
+
+    start_sign(po.as_bytes())
+    time.sleep(.1)
+    title, story = cap_story()
+    assert title == 'OK TO SEND?'
+    assert 'Change back:' not in story
+    end_sign()
+
+
 @pytest.mark.veryslow
 @pytest.mark.unfinalized
 @pytest.mark.parametrize('addr_fmt', [AF_P2SH, AF_P2WSH, AF_P2WSH_P2SH])
