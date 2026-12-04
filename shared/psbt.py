@@ -1467,8 +1467,11 @@ class psbtObject(psbtProxy):
             if need_approval:
                 # do a complex UX sequence, which lets them save new wallet
                 from glob import hsm_active
+                from pincodes import pa
                 if hsm_active:
                     raise FatalPSBTIssue("MS enroll not allowed in HSM mode")
+                if pa.hobbled_mode:
+                    raise FatalPSBTIssue("Spending Policy violation.")
 
                 ch = await proposed.confirm_import()
                 if ch != 'y':
