@@ -7,6 +7,8 @@ your addition and anything else already in this file.**
 
 # Shared Improvements - Both Mk and Q
 
+- Bugfix: Abort transaction signing if anything is written to PSRAM during approval,
+  preventing the displayed transaction from differing from the signed one.
 - Bugfix: Restore Backup now verifies whether a seed write succeeded after a bootloader
   AE_FAIL before aborting, avoiding a half-restored device with seed written but settings
   missing.
