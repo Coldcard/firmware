@@ -156,6 +156,8 @@ def test_h_notes(only_q1, set_hobble, pick_menu_item, cap_menu, settings_set,
 
     m = cap_menu()
     assert m == [ '1: Title Here' ]
+    assert sim_exec('from ux import restore_menu; restore_menu()') == ''
+    assert cap_menu() == m
     pick_menu_item(m[0])
 
     m = cap_menu()

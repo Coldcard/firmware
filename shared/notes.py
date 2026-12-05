@@ -136,6 +136,7 @@ class NotesMenu(MenuSystem):
             rv.extend(news)
 
             rv.append(MenuItem('Export All', f=cls.export_all))
+            rv.append(MenuItem('Delete All', f=cls.delete_all))
 
             if cnt >= 2:
                 rv.append(MenuItem('Sort By Title', f=cls.sort_titles))
@@ -182,6 +183,28 @@ class NotesMenu(MenuSystem):
         await start_export(NoteContent.get_all())
 
     @classmethod
+    async def delete_all(cls, menu, *a):
+        from pincodes import pa
+        if menu.readonly or pa.hobbled_mode:
+            return
+
+        cnt = NoteContent.count()
+
+        if not await ux_confirm("Delete all secure notes and passwords?"):
+            return
+
+        if not await ux_confirm(
+                "All %d saved notes/passwords will be permanently lost unless you have "
+                "a backup." % cnt, confirm_key='4'):
+            return
+
+        settings.put('notes', [])
+        settings.save()
+        menu.update_contents()
+
+        await ux_dramatic_pause('Deleted.', 3)
+
+    @classmethod
     async def sort_titles(cls, menu, _, item):
         # sort by title, one time and then reconstruct menu
         NoteContent.sort_all()
@@ -222,7 +245,7 @@ class NotesMenu(MenuSystem):
     def update_contents(self):
         # Reconstruct the list of notes on this dynamic menu, because
         # we added or changed them and are showing that same menu again.
-        tmp = self.construct()
+        tmp = self.construct_readonly() if self.readonly else self.construct()
         self.replace_items(tmp)
 
     @classmethod
