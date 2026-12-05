@@ -184,6 +184,10 @@ class NotesMenu(MenuSystem):
 
     @classmethod
     async def delete_all(cls, menu, *a):
+        from pincodes import pa
+        if menu.readonly or pa.hobbled_mode:
+            return
+
         cnt = NoteContent.count()
 
         if not await ux_confirm("Delete all secure notes and passwords?"):
@@ -241,7 +245,7 @@ class NotesMenu(MenuSystem):
     def update_contents(self):
         # Reconstruct the list of notes on this dynamic menu, because
         # we added or changed them and are showing that same menu again.
-        tmp = self.construct()
+        tmp = self.construct_readonly() if self.readonly else self.construct()
         self.replace_items(tmp)
 
     @classmethod
