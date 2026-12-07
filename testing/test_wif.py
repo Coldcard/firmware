@@ -840,6 +840,20 @@ def test_uncompressed_wif_not_owned_by_segwit(addr_fmt, with_paths, fake_txn, st
         assert "None of the keys involved in this transaction belong to this Coldcard" in story
 
 
+@pytest.mark.parametrize("addr_fmt", ["p2wpkh", "p2sh-p2wpkh"])
+def test_segwit_signing_with_extra_key_origin(addr_fmt, fake_txn, start_sign, end_sign):
+    po = BasicPSBT().parse(fake_txn(1, 1, addr_fmt=addr_fmt))
+    inp = po.inputs[0]
+    signing_key, = inp.bip32_paths
+    other = BIP32Node.from_master_secret(os.urandom(32))
+    # Put the unrelated origin first so key selection has to look past it.
+    inp.bip32_paths = {other.sec(compressed=False): other.fingerprint(), **inp.bip32_paths}
+
+    start_sign(po.as_bytes())
+    signed = BasicPSBT().parse(end_sign())
+    assert list(signed.inputs[0].part_sigs) == [signing_key]
+
+
 @pytest.mark.parametrize("num_ins", [1, 5])
 @pytest.mark.parametrize("addr_fmt", ["p2tr", "p2pkh", "p2wpkh", "p2sh-p2wpkh"])
 def test_wif_store_signing(num_ins, addr_fmt, fake_txn, goto_home, pick_menu_item, need_keypress,

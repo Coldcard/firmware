@@ -1084,11 +1084,9 @@ class psbtInputProxy(psbtProxy):
             # P2PKH & P2WPKH
             # input is hash160 of a single public key
             for i, pubkey in enumerate(parsed_subpaths):
-                # WIF Store's compressed-key check only runs for pathless inputs,
-                # so enforce it here when derivation paths are present.
-                if self.is_segwit and not is_compressed_pubkey(pubkey):
-                    raise FatalPSBTIssue('Input #%d: uncompressed pubkey in SegWit' % my_idx)
                 if hash160(pubkey) == addr_or_pubkey:
+                    if self.is_segwit and not is_compressed_pubkey(pubkey):
+                        raise FatalPSBTIssue('Input #%d: uncompressed pubkey in SegWit' % my_idx)
                     assert i == self.sp_idxs[0]
                     break
             else:
