@@ -14,6 +14,9 @@ your addition and anything else already in this file.**
 - Bugfix: Wipe secrets when viewing or exporting WIF Store private keys in Delta Mode.
 - Bugfix: Prevent hidden miner-fee inflation across signing passes by checking cached
   UTXO amounts and treating unproven SegWit inputs as unknown for fee calculation.
+- Bugfix: Hobbled Mode and HSM Mode reject unregistered multisig wallets supplied
+  by a PSBT, even when Trust PSBT is enabled.
+
 - Bugfix: Restore Backup now verifies whether a seed write succeeded after a bootloader
   AE_FAIL before aborting, avoiding a half-restored device with seed written but settings
   missing.
