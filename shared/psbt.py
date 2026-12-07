@@ -1466,14 +1466,17 @@ class psbtObject(psbtProxy):
         del candidates
 
         if not self.active_multisig:
+            from glob import hsm_active
+            from pincodes import pa
+            if hsm_active:
+                raise FatalPSBTIssue("MS enroll not allowed in HSM mode")
+            if pa.hobbled_mode:
+                raise FatalPSBTIssue("Spending Policy violation.")
+
             # Maybe create wallet, for today, forever, or fail, etc.
             proposed, need_approval = MultisigWallet.import_from_psbt(af, M, N, self.xpubs)
             if need_approval:
                 # do a complex UX sequence, which lets them save new wallet
-                from glob import hsm_active
-                if hsm_active:
-                    raise FatalPSBTIssue("MS enroll not allowed in HSM mode")
-
                 ch = await proposed.confirm_import()
                 if ch != 'y':
                     raise FatalPSBTIssue("Refused to import new wallet")

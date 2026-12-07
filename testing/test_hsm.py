@@ -546,6 +546,18 @@ def test_simple_limit(dev, amount, over, start_hsm, fake_txn, attempt_psbt, twea
         tweak_rule(0, dict(max_amount=int(amount+over)))
         attempt_psbt(psbt)
 
+@pytest.mark.parametrize('pms', [1, 2], ids=['offer', 'trust-psbt'])
+def test_unregistered_wallet(pms, clear_ms, settings_set, settings_remove, request,
+                             make_multisig, fake_ms_txn, start_hsm, attempt_psbt):
+    clear_ms()
+    settings_set('pms', pms)
+    request.addfinalizer(lambda: settings_remove('pms'))
+    keys = make_multisig(2, 2)
+    psbt = fake_ms_txn(1, 1, 2, keys, incl_xpubs=True)
+    start_hsm(DICT(rules=[dict()]))
+    attempt_psbt(psbt, remote_error="MS enroll not allowed in HSM mode")
+
+
 def test_named_wallets(dev, start_hsm, tweak_rule, hsm_status, import_ms_wallet,
                        attempt_psbt, fake_txn, fake_ms_txn, amount=5E6, incl_xpubs=False):
     wname = 'Myself-4'

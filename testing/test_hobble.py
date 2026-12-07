@@ -450,6 +450,28 @@ def test_h_usbcmds(en_okeys, set_hobble, dev):
         assert 'Checksum' in str(ee)
 
 
+@pytest.mark.parametrize('pms', [1, 2], ids=['offer', 'trust-psbt'])
+def test_h_psbt_ms_enroll(pms, set_hobble, settings_set, settings_remove, make_multisig, fake_ms_txn,
+                          start_sign, cap_story, press_cancel, settings_get, request):
+    settings_set('multisig', [])
+    settings_set('pms', pms)
+    request.addfinalizer(lambda: settings_remove('pms'))
+    set_hobble(True)
+    keys = make_multisig(2, 2)
+    psbt = fake_ms_txn(1, 1, 2, keys, incl_xpubs=True)
+
+    start_sign(psbt)
+    for _ in range(50):
+        title, story = cap_story()
+        if title == 'Failure' or 'Create new multisig wallet?' in story:
+            break
+        time.sleep(.1)
+
+    assert 'Spending Policy violation.' in story
+    assert settings_get('multisig') == []
+    press_cancel()
+
+
 @pytest.mark.parametrize('en_okeys', [ True, False])
 def test_h_qrscan(en_okeys, set_hobble, scan_a_qr, need_keypress, press_cancel, cap_screen, only_q1,
                   cap_story, press_select, pick_menu_item):
