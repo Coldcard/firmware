@@ -10,12 +10,110 @@
 #   pq_bench.run(iters=3, include_swn140=True)  # Include SHRINCS-L swn=140 overgrinding
 #
 import gc
+import ngu
 import ubinascii
 import utime
 import pqbench
 
 SEED = bytes(range(32))
 MSG = b"Blockstream PQ benchmark on Coldcard STM32L4S5"
+
+# Reference KATs for seed=bytes(range(32)), msg=b"abc"
+# SLH-DSA-SHA2-128s independently cross-verified against pure-Python NIST FIPS 205.
+# All 5 schemes verified against x86_64 pure-SW reference C.
+KATS = (
+    ("SLH-DSA-SHA2-128s", 7856,
+     "a9d71862a3e5746b571be3d187b0041057973f774c8375a324f25aedd76cfda4",
+     "713651365c9654f04bb1f096b6358a47180eeb037f5318ea6ca2c70e41ab3959"),
+    ("SPHINCS+ 2^40", 5776,
+     "a9d71862a3e5746b571be3d187b004106bed6b8ebbe70ed6efab5be956ea316c",
+     "b28e0dfeada432a3d99928a4993ff6f29d639fae85afa8eed16d0a37f9527fb2"),
+    ("UXMSS SHRINCS-L (swn=96)", 1092,
+     "a9d71862a3e5746b571be3d187b0041021d36305852d53f072a05b4409259c60",
+     "fb34bb09681cd15986d1fc047f83f7921a6897a8ff2cfdb172de6e72860040ac"),
+    ("UXMSS SHRINCS-B", 324,
+     "a9d71862a3e5746b571be3d187b004102c0b1e2605b2aa55b70984ed7884e429",
+     "2e463a1cf7223fc3c82f0286e812cdc9407d44f4fe3d864f7cd21dfc98c193b4"),
+    ("XMSS 2^10", 696,
+     "000000ffc6c032f1b6f26395698d8ebc20931bf3a9d71862a3e5746b571be3d187b00410",
+     "2c66bb3718db5b37f66ffbc59cf849155366c223bbcc7878705949651e2320fb"),
+)
+
+
+def _hex(b):
+    return ubinascii.hexlify(b).decode()
+
+
+def _sha256_hex(b):
+    return _hex(ngu.hash.sha256s(b))
+
+
+def verify_kats(hw=True):
+    """Verify ALL 5 schemes bit-for-bit against x86_64 & NIST FIPS 205 KATs."""
+    pqbench.hw_hash(hw)
+    mode = "HW" if pqbench.hw_hash() else "SW"
+    print("\n=== Verifying All 5 Schemes Against Reference KATs (%s) ===" % mode)
+    seed = bytes(range(32))
+    msg = b"abc"
+
+    def check(idx, pk, sig, ok_hw, ok_sw):
+        name, exp_len, exp_pk, exp_sigh = KATS[idx]
+        got_pk = _hex(pk)
+        got_sigh = _sha256_hex(sig)
+        assert len(sig) == exp_len, "%s len %d != %d" % (name, len(sig), exp_len)
+        assert got_pk == exp_pk, "%s PK mismatch: %s != %s" % (name, got_pk, exp_pk)
+        assert got_sigh == exp_sigh, "%s SIG mismatch: %s != %s" % (name, got_sigh, exp_sigh)
+        assert ok_hw and ok_sw, "%s verify failed (hw=%s, sw=%s)" % (name, ok_hw, ok_sw)
+        print("  [PASS] %-24s (%4d B) PK+SIG exact KAT match + HW/SW cross-verify" % (name, len(sig)))
+
+    # 1. SLH-DSA-SHA2-128s
+    sk, pk = pqbench.slh_keygen(seed, True)
+    sig = pqbench.slh_sign(sk, msg, True)
+    ok1 = pqbench.slh_verify(pk, msg, sig, True)
+    pqbench.hw_hash(False)
+    ok2 = pqbench.slh_verify(pk, msg, sig, True)
+    pqbench.hw_hash(hw)
+    check(0, pk, sig, ok1, ok2)
+
+    # 2. SPHINCS+ 2^40
+    sk, pk = pqbench.slh_keygen(seed, False)
+    sig = pqbench.slh_sign(sk, msg, False)
+    ok1 = pqbench.slh_verify(pk, msg, sig, False)
+    pqbench.hw_hash(False)
+    ok2 = pqbench.slh_verify(pk, msg, sig, False)
+    pqbench.hw_hash(hw)
+    check(1, pk, sig, ok1, ok2)
+
+    # 3. UXMSS SHRINCS-L (swn=96)
+    sk, pk = pqbench.shrincs_l_keygen(seed)
+    sig, q = pqbench.shrincs_l_sign(sk, 0, msg, 96)
+    assert q == 1
+    ok1 = pqbench.shrincs_l_verify(pk, msg, sig, 96)
+    pqbench.hw_hash(False)
+    ok2 = pqbench.shrincs_l_verify(pk, msg, sig, 96)
+    pqbench.hw_hash(hw)
+    check(2, pk, sig, ok1, ok2)
+
+    # 4. UXMSS SHRINCS-B
+    sk, pk = pqbench.shrincs_b_keygen(seed)
+    sig, q = pqbench.shrincs_b_sign(sk, 0, msg, 2040)
+    assert q == 1
+    ok1 = pqbench.shrincs_b_verify(pk, msg, sig, 2040)
+    pqbench.hw_hash(False)
+    ok2 = pqbench.shrincs_b_verify(pk, msg, sig, 2040)
+    pqbench.hw_hash(hw)
+    check(3, pk, sig, ok1, ok2)
+
+    # 5. XMSS 2^10
+    sk, pk = pqbench.xmss_keygen(seed)
+    sig, _ = pqbench.xmss_sign(sk, msg)
+    ok1 = pqbench.xmss_verify(pk, msg, sig)
+    pqbench.hw_hash(False)
+    ok2 = pqbench.xmss_verify(pk, msg, sig)
+    pqbench.hw_hash(hw)
+    check(4, pk, sig, ok1, ok2)
+
+    print("=== ALL 5 REFERENCE KATs PASSED BIT-FOR-BIT ===")
 
 
 def _fmt_ms(ms):

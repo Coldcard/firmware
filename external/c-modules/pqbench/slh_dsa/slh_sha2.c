@@ -424,7 +424,10 @@ static void sha2_256_chain(slh_var_t *var, uint8_t *tmp, const uint8_t *x,
   if (pq_hw_hash_enabled() && n == 16)
   {
     uint8_t adrsc[22];
-    memcpy(tmp, x, 16);
+    if (tmp != x)
+    {
+      memcpy(tmp, x, 16);
+    }
     adrsc_22(var, adrsc);
     for (j = 0; j < s; j++)
     {
