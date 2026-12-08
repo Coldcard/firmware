@@ -1,4 +1,10 @@
 # Post-Quantum hash-based signature benchmark C module (STM32 + Unix)
+# Gate behind DEBUG_BUILD=1 (STM32), DEBUG=1 (Unix simulator), or explicit PQBENCH_ENABLED=1.
+# Release STM32 builds (DEBUG_BUILD=0) exclude this module completely (zero flash/API impact).
+PQBENCH_ENABLED ?= $(if $(filter 1,$(DEBUG_BUILD) $(DEBUG)),1,0)
+
+ifeq ($(PQBENCH_ENABLED),1)
+
 PQBENCH_DIR := $(USERMOD_DIR)
 PQBENCH_NGU_INC := $(realpath $(USERMOD_DIR)/../../libngu/ngu)
 
@@ -24,9 +30,11 @@ PQBENCH_SRC = \
 
 SRC_USERMOD += $(addprefix $(PQBENCH_DIR)/, $(PQBENCH_SRC))
 
-CFLAGS_USERMOD += -I$(PQBENCH_DIR) -I$(PQBENCH_DIR)/compat -I$(PQBENCH_NGU_INC)
+CFLAGS_USERMOD += -DMODULE_PQBENCH_ENABLED=1 -I$(PQBENCH_DIR) -I$(PQBENCH_DIR)/compat -I$(PQBENCH_NGU_INC)
 
 # Relax pedantic warnings on upstream PQ reference implementations only
 $(BUILD)/pqbench/%.o: CFLAGS_USERMOD += -Wno-unused-function -Wno-unused-parameter \
 	-Wno-sign-compare -Wno-type-limits -Wno-unused-variable -Wno-maybe-uninitialized \
 	-Wno-missing-field-initializers -O2
+
+endif

@@ -51,37 +51,46 @@ def _sha256_hex(b):
 def verify_kats(hw=True):
     """Verify ALL 5 schemes bit-for-bit against x86_64 & NIST FIPS 205 KATs."""
     pqbench.hw_hash(hw)
-    mode = "HW" if pqbench.hw_hash() else "SW"
+    used_hw = pqbench.hw_hash()
+    mode = "HW" if used_hw else "SW"
     print("\n=== Verifying All 5 Schemes Against Reference KATs (%s) ===" % mode)
     seed = bytes(range(32))
     msg = b"abc"
 
-    def check(idx, pk, sig, ok_hw, ok_sw):
+    def check(idx, pk, sig, ok_primary, ok_sw):
         name, exp_len, exp_pk, exp_sigh = KATS[idx]
         got_pk = _hex(pk)
         got_sigh = _sha256_hex(sig)
         assert len(sig) == exp_len, "%s len %d != %d" % (name, len(sig), exp_len)
         assert got_pk == exp_pk, "%s PK mismatch: %s != %s" % (name, got_pk, exp_pk)
         assert got_sigh == exp_sigh, "%s SIG mismatch: %s != %s" % (name, got_sigh, exp_sigh)
-        assert ok_hw and ok_sw, "%s verify failed (hw=%s, sw=%s)" % (name, ok_hw, ok_sw)
-        print("  [PASS] %-24s (%4d B) PK+SIG exact KAT match + HW/SW cross-verify" % (name, len(sig)))
+        assert ok_primary and ok_sw, "%s verify failed (primary=%s, sw=%s)" % (name, ok_primary, ok_sw)
+        if used_hw:
+            suffix = "PK+SIG exact KAT match + HW/SW cross-verify"
+        else:
+            suffix = "PK+SIG exact KAT match (SW only; HW skipped)"
+        print("  [PASS] %-24s (%4d B) %s" % (name, len(sig), suffix))
 
     # 1. SLH-DSA-SHA2-128s
     sk, pk = pqbench.slh_keygen(seed, True)
     sig = pqbench.slh_sign(sk, msg, True)
     ok1 = pqbench.slh_verify(pk, msg, sig, True)
-    pqbench.hw_hash(False)
-    ok2 = pqbench.slh_verify(pk, msg, sig, True)
-    pqbench.hw_hash(hw)
+    ok2 = ok1
+    if used_hw:
+        pqbench.hw_hash(False)
+        ok2 = pqbench.slh_verify(pk, msg, sig, True)
+        pqbench.hw_hash(True)
     check(0, pk, sig, ok1, ok2)
 
     # 2. SPHINCS+ 2^40
     sk, pk = pqbench.slh_keygen(seed, False)
     sig = pqbench.slh_sign(sk, msg, False)
     ok1 = pqbench.slh_verify(pk, msg, sig, False)
-    pqbench.hw_hash(False)
-    ok2 = pqbench.slh_verify(pk, msg, sig, False)
-    pqbench.hw_hash(hw)
+    ok2 = ok1
+    if used_hw:
+        pqbench.hw_hash(False)
+        ok2 = pqbench.slh_verify(pk, msg, sig, False)
+        pqbench.hw_hash(True)
     check(1, pk, sig, ok1, ok2)
 
     # 3. UXMSS SHRINCS-L (swn=96)
@@ -89,9 +98,11 @@ def verify_kats(hw=True):
     sig, q = pqbench.shrincs_l_sign(sk, 0, msg, 96)
     assert q == 1
     ok1 = pqbench.shrincs_l_verify(pk, msg, sig, 96)
-    pqbench.hw_hash(False)
-    ok2 = pqbench.shrincs_l_verify(pk, msg, sig, 96)
-    pqbench.hw_hash(hw)
+    ok2 = ok1
+    if used_hw:
+        pqbench.hw_hash(False)
+        ok2 = pqbench.shrincs_l_verify(pk, msg, sig, 96)
+        pqbench.hw_hash(True)
     check(2, pk, sig, ok1, ok2)
 
     # 4. UXMSS SHRINCS-B
@@ -99,18 +110,22 @@ def verify_kats(hw=True):
     sig, q = pqbench.shrincs_b_sign(sk, 0, msg, 2040)
     assert q == 1
     ok1 = pqbench.shrincs_b_verify(pk, msg, sig, 2040)
-    pqbench.hw_hash(False)
-    ok2 = pqbench.shrincs_b_verify(pk, msg, sig, 2040)
-    pqbench.hw_hash(hw)
+    ok2 = ok1
+    if used_hw:
+        pqbench.hw_hash(False)
+        ok2 = pqbench.shrincs_b_verify(pk, msg, sig, 2040)
+        pqbench.hw_hash(True)
     check(3, pk, sig, ok1, ok2)
 
     # 5. XMSS 2^10
     sk, pk = pqbench.xmss_keygen(seed)
     sig, _ = pqbench.xmss_sign(sk, msg)
     ok1 = pqbench.xmss_verify(pk, msg, sig)
-    pqbench.hw_hash(False)
-    ok2 = pqbench.xmss_verify(pk, msg, sig)
-    pqbench.hw_hash(hw)
+    ok2 = ok1
+    if used_hw:
+        pqbench.hw_hash(False)
+        ok2 = pqbench.xmss_verify(pk, msg, sig)
+        pqbench.hw_hash(True)
     check(4, pk, sig, ok1, ok2)
 
     print("=== ALL 5 REFERENCE KATs PASSED BIT-FOR-BIT ===")
@@ -152,9 +167,15 @@ def raw_hash_bench(iters=10000, msg_len=112):
         cycles = (c1 - c0) & 0xFFFFFFFF
         tag = "HW" if hw else "SW"
         hps = (iters * 1000000.0) / dt_us if dt_us > 0 else 0.0
-        cph = (cycles / iters) if cycles else 0.0
-        print("  %s: %d ms | %.0f H/s | %.1f cyc/hash | digest=%s" % (
-            tag, dt_us // 1000, hps, cph, ubinascii.hexlify(digest[:8]).decode()))
+        # 32-bit DWT->CYCCNT at 120 MHz wraps every 35.79 s
+        if cycles and dt_us < 35000000:
+            cph_str = "%.1f cyc/hash" % (cycles / iters)
+        elif cycles:
+            cph_str = "n/a (DWT wrap)"
+        else:
+            cph_str = "0.0 cyc/hash"
+        print("  %s: %d ms | %.0f H/s | %s | digest=%s" % (
+            tag, dt_us // 1000, hps, cph_str, ubinascii.hexlify(digest[:8]).decode()))
         results[tag] = (dt_us, digest)
     if "HW" in results and "SW" in results:
         assert results["HW"][1] == results["SW"][1], "HW/SW SHA-256 digest mismatch!"
@@ -222,6 +243,44 @@ def _msg_i(i):
     return MSG + bytes([i & 0xFF])
 
 
+def _shrincs_sig_trials(sig):
+    """Extract grinding trial count (ctr + 1) from stateful SHRINCS sig (sl[16] || r[32] || ctr[4])."""
+    ctr = (sig[48] << 24) | (sig[49] << 16) | (sig[50] << 8) | sig[51]
+    return ctr + 1
+
+
+def _bench_swn140_core(iters):
+    """Shared deterministic SHRINCS-L (swn=140) workload with fresh leaf-0 key per sample."""
+    times = []
+    trials_list = []
+    sig_len = 0
+    for i in range(iters):
+        gc.collect()
+        sk, pk = pqbench.shrincs_l_keygen(_seed_i(i))
+        m = _msg_i(i)
+        t0 = utime.ticks_ms()
+        sig, q = pqbench.shrincs_l_sign(sk, 0, m, 140)
+        dt = utime.ticks_diff(utime.ticks_ms(), t0)
+        assert q == 1 and pqbench.shrincs_l_verify(pk, m, sig, 140), "swn=140 verify failed!"
+        sig_len = len(sig)
+        trials = _shrincs_sig_trials(sig)
+        times.append(dt)
+        trials_list.append(trials)
+        avg = sum(times) / len(times)
+        tot_ms = sum(times)
+        tps = (sum(trials_list) * 1000.0 / tot_ms) if tot_ms > 0 else 0.0
+        print("  [%3d/%d] %8s | %7.2fM trials | avg: %8s (%.0f trials/s)" % (
+            i + 1, iters, _fmt_ms(dt), trials / 1000000.0, _fmt_ms(avg), tps))
+    avg = sum(times) / len(times)
+    tot_ms = sum(times)
+    tot_trials = sum(trials_list)
+    tps = (tot_trials * 1000.0 / tot_ms) if tot_ms > 0 else 0.0
+    print("  => avg=%s  min=%s  max=%s  avg_trials=%.2fM  rate=%.0f trials/s" % (
+        _fmt_ms(avg), _fmt_ms(min(times)), _fmt_ms(max(times)),
+        (tot_trials / len(trials_list)) / 1000000.0, tps))
+    return avg, sig_len, times
+
+
 def run(iters=3, hw=True, include_swn140=False, include_xmss=True, include_shrincs_b=True):
     """
     Run Blockstream's PQ signature benchmark suite.
@@ -238,32 +297,40 @@ def run(iters=3, hw=True, include_swn140=False, include_xmss=True, include_shrin
     def record(name, sig_len, kg_ms, sg_ms):
         rows.append((name, sig_len, kg_ms, sg_ms))
 
-    # 1. UXMSS (SHRINCS-L, swn=96) -- fastest first!
+    # 1. UXMSS (SHRINCS-L, swn=96) -- fresh deterministic leaf-0 key per sample (no OTS reuse)
     print("\n[1/5] UXMSS (SHRINCS-L, swn=96)")
-    kg_avg, _, _, (sk_l, pk_l) = _time_iters(
-        "SHRINCS-L KeyGen", lambda i: pqbench.shrincs_l_keygen(_seed_i(i)), iters)
+    keys_l = []
+    def _kg_l(i):
+        kp = pqbench.shrincs_l_keygen(_seed_i(i))
+        keys_l.append(kp)
+        return kp
+    kg_avg, _, _, _ = _time_iters("SHRINCS-L KeyGen", _kg_l, iters)
     sg_avg, _, _, (sig_l, q_l) = _time_iters(
-        "SHRINCS-L SigGen (swn=96)", lambda i: pqbench.shrincs_l_sign(sk_l, 0, _msg_i(i), 96), iters)
-    assert pqbench.shrincs_l_verify(pk_l, _msg_i(iters - 1), sig_l, 96), "SHRINCS-L verify failed!"
+        "SHRINCS-L SigGen (swn=96)", lambda i: pqbench.shrincs_l_sign(keys_l[i][0], 0, _msg_i(i), 96), iters)
+    assert q_l == 1 and pqbench.shrincs_l_verify(keys_l[-1][1], _msg_i(iters - 1), sig_l, 96), "SHRINCS-L verify failed!"
     record("UXMSS SHRINCS-L (swn=96)", len(sig_l), kg_avg, sg_avg)
+    keys_l = None
 
-    # 1b. UXMSS (SHRINCS-L, swn=140 overgrinding) -- optional (slow)
+    # 1b. UXMSS (SHRINCS-L, swn=140 overgrinding) -- shared workload with swn140_bench()
     if include_swn140:
         print("\n[1b/5] UXMSS (SHRINCS-L, swn=140 overgrinding)")
-        sg140_avg, _, _, (sig_l140, _) = _time_iters(
-            "SHRINCS-L SigGen (swn=140)", lambda i: pqbench.shrincs_l_sign(sk_l, 0, _msg_i(i), 140), iters)
-        assert pqbench.shrincs_l_verify(pk_l, _msg_i(iters - 1), sig_l140, 140), "SHRINCS-L 140 verify failed!"
-        record("UXMSS SHRINCS-L (swn=140)", len(sig_l140), kg_avg, sg140_avg)
+        sg140_avg, sig140_len, _ = _bench_swn140_core(iters)
+        record("UXMSS SHRINCS-L (swn=140)", sig140_len, kg_avg, sg140_avg)
 
-    # 2. UXMSS (SHRINCS-B, swn=2040)
+    # 2. UXMSS (SHRINCS-B, swn=2040) -- fresh deterministic leaf-0 key per sample (no OTS reuse)
     if include_shrincs_b:
         print("\n[2/5] UXMSS (SHRINCS-B, w=256)")
-        kg_avg, _, _, (sk_b, pk_b) = _time_iters(
-            "SHRINCS-B KeyGen", lambda i: pqbench.shrincs_b_keygen(_seed_i(i)), iters)
-        sg_avg, _, _, (sig_b, _) = _time_iters(
-            "SHRINCS-B SigGen", lambda i: pqbench.shrincs_b_sign(sk_b, 0, _msg_i(i), 2040), iters)
-        assert pqbench.shrincs_b_verify(pk_b, _msg_i(iters - 1), sig_b, 2040), "SHRINCS-B verify failed!"
+        keys_b = []
+        def _kg_b(i):
+            kp = pqbench.shrincs_b_keygen(_seed_i(i))
+            keys_b.append(kp)
+            return kp
+        kg_avg, _, _, _ = _time_iters("SHRINCS-B KeyGen", _kg_b, iters)
+        sg_avg, _, _, (sig_b, q_b) = _time_iters(
+            "SHRINCS-B SigGen", lambda i: pqbench.shrincs_b_sign(keys_b[i][0], 0, _msg_i(i), 2040), iters)
+        assert q_b == 1 and pqbench.shrincs_b_verify(keys_b[-1][1], _msg_i(iters - 1), sig_b, 2040), "SHRINCS-B verify failed!"
         record("UXMSS SHRINCS-B", len(sig_b), kg_avg, sg_avg)
+        keys_b = None
 
     # 3. SPHINCS+ 2^40 (reduced SLH-DSA)
     print("\n[3/5] SPHINCS+ 2^40 (reduced SLH-DSA)")
@@ -283,13 +350,17 @@ def run(iters=3, hw=True, include_swn140=False, include_xmss=True, include_shrin
     assert pqbench.slh_verify(pk_128, _msg_i(iters - 1), sig_128, True), "SLH-DSA-128s verify failed!"
     record("SLH-DSA-SHA2-128s", len(sig_128), kg_avg, sg_avg)
 
-    # 5. XMSS 2^10 (OID 0x000000ff, 696 B)
+    # 5. XMSS 2^10 (OID 0x000000ff, 696 B) -- advance returned sk state on each signature
     if include_xmss:
         print("\n[5/5] XMSS 2^10 (OID 0x000000ff)")
         kg_avg, _, _, (sk_x, pk_x) = _time_iters(
             "XMSS 2^10 KeyGen", lambda i: pqbench.xmss_keygen(_seed_i(i)), iters)
-        sg_avg, _, _, (sig_x, _) = _time_iters(
-            "XMSS 2^10 SigGen", lambda i: pqbench.xmss_sign(sk_x, _msg_i(i)), iters)
+        xmss_state = [sk_x]
+        def _sg_x(i):
+            sig, next_sk = pqbench.xmss_sign(xmss_state[0], _msg_i(i))
+            xmss_state[0] = next_sk
+            return sig
+        sg_avg, _, _, sig_x = _time_iters("XMSS 2^10 SigGen", _sg_x, iters)
         assert pqbench.xmss_verify(pk_x, _msg_i(iters - 1), sig_x), "XMSS verify failed!"
         record("XMSS 2^10", len(sig_x), kg_avg, sg_avg)
 
@@ -332,22 +403,9 @@ def compare(iters=1, include_xmss=True, include_shrincs_b=True):
 
 
 def swn140_bench(iters=10, hw=True):
-    """Benchmark SHRINCS-L (swn=140 overgrinding) standalone over `iters` messages."""
+    """Benchmark SHRINCS-L (swn=140 overgrinding) standalone over `iters` fresh leaf-0 keys/messages."""
     pqbench.hw_hash(hw)
     mode = "HW SHA-256" if pqbench.hw_hash() else "SW SHA-256"
     print("\n=== SHRINCS-L (swn=140) Benchmark (%s, %d iters) ===" % (mode, iters))
-    sk, pk = pqbench.shrincs_l_keygen(SEED)
-    times = []
-    for i in range(iters):
-        gc.collect()
-        m = _msg_i(i)
-        t0 = utime.ticks_ms()
-        sig, q = pqbench.shrincs_l_sign(sk, 0, m, 140)
-        dt = utime.ticks_diff(utime.ticks_ms(), t0)
-        assert q == 1 and pqbench.shrincs_l_verify(pk, m, sig, 140), "swn=140 verify failed!"
-        times.append(dt)
-        avg = sum(times) / len(times)
-        print("  [%2d/%d] %s  (avg: %s)" % (i + 1, iters, _fmt_ms(dt), _fmt_ms(avg)))
-    avg = sum(times) / len(times)
-    print("  => avg=%s  min=%s  max=%s" % (_fmt_ms(avg), _fmt_ms(min(times)), _fmt_ms(max(times))))
+    _, _, times = _bench_swn140_core(iters)
     return times

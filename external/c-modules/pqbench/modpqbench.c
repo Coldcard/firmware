@@ -70,11 +70,16 @@ STATIC MP_DEFINE_CONST_FUN_OBJ_1(mod_pq_sha256_obj, mod_pq_sha256);
 
 /* Micro-benchmark N SHA-256 calls of `msg_len` bytes; returns final digest. */
 STATIC mp_obj_t mod_pq_sha256_bench(size_t n_args, const mp_obj_t *args) {
-    uint32_t iters = (uint32_t)mp_obj_get_int(args[0]);
-    size_t msg_len = (n_args >= 2) ? (size_t)mp_obj_get_int(args[1]) : 112;
-    if (msg_len > 2048) {
-        mp_raise_ValueError(MP_ERROR_TEXT("msg_len <= 2048"));
+    mp_int_t iters_i = mp_obj_get_int(args[0]);
+    if (iters_i <= 0) {
+        mp_raise_ValueError(MP_ERROR_TEXT("iters must be > 0"));
     }
+    mp_int_t msg_len_i = (n_args >= 2) ? mp_obj_get_int(args[1]) : 112;
+    if (msg_len_i < 0 || msg_len_i > 2048) {
+        mp_raise_ValueError(MP_ERROR_TEXT("0 <= msg_len <= 2048"));
+    }
+    uint32_t iters = (uint32_t)iters_i;
+    size_t msg_len = (size_t)msg_len_i;
     uint8_t *buf = m_new(uint8_t, msg_len > 32 ? msg_len : 32);
     memset(buf, 0x42, msg_len > 32 ? msg_len : 32);
     uint8_t digest[32] = {0};
@@ -209,12 +214,17 @@ STATIC mp_obj_t mod_pq_shrincs_l_sign(size_t n_args, const mp_obj_t *args) {
     if (sk_buf.len != PQ_SHRINCS_SK_LEN) {
         mp_raise_ValueError(MP_ERROR_TEXT("Expected 96-byte sk"));
     }
-    uint32_t q = (uint32_t)mp_obj_get_int(args[1]);
-    if (q > PQ_SHRINCS_L_HSF) {
-        mp_raise_ValueError(MP_ERROR_TEXT("State q exhausted"));
+    mp_int_t q_i = mp_obj_get_int(args[1]);
+    if (q_i < 0 || q_i > (mp_int_t)PQ_SHRINCS_L_HSF) {
+        mp_raise_ValueError(MP_ERROR_TEXT("State q out of range"));
     }
+    uint32_t q = (uint32_t)q_i;
     mp_get_buffer_raise(args[2], &msg_buf, MP_BUFFER_READ);
-    uint32_t swn = (n_args >= 4) ? (uint32_t)mp_obj_get_int(args[3]) : 96U;
+    mp_int_t swn_i = (n_args >= 4) ? mp_obj_get_int(args[3]) : 96;
+    if (swn_i != 96 && swn_i != 140) {
+        mp_raise_ValueError(MP_ERROR_TEXT("Unsupported SHRINCS-L swn (expected 96 or 140)"));
+    }
+    uint32_t swn = (uint32_t)swn_i;
 
     size_t max_sig = PQ_SHRINCS_L_SF_SIG_LEN(q + 1);
     uint8_t *sig = m_new(uint8_t, max_sig);
@@ -244,7 +254,11 @@ STATIC mp_obj_t mod_pq_shrincs_l_verify(size_t n_args, const mp_obj_t *args) {
     }
     mp_get_buffer_raise(args[1], &msg_buf, MP_BUFFER_READ);
     mp_get_buffer_raise(args[2], &sig_buf, MP_BUFFER_READ);
-    uint32_t swn = (n_args >= 4) ? (uint32_t)mp_obj_get_int(args[3]) : 96U;
+    mp_int_t swn_i = (n_args >= 4) ? mp_obj_get_int(args[3]) : 96;
+    if (swn_i != 96 && swn_i != 140) {
+        mp_raise_ValueError(MP_ERROR_TEXT("Unsupported SHRINCS-L swn (expected 96 or 140)"));
+    }
+    uint32_t swn = (uint32_t)swn_i;
 
     uint32_t ok = shrincs_l_verify_stateful((const uint8_t *)pk_buf.buf,
                                             (const uint8_t *)msg_buf.buf, (uint32_t)msg_buf.len,
@@ -284,12 +298,17 @@ STATIC mp_obj_t mod_pq_shrincs_b_sign(size_t n_args, const mp_obj_t *args) {
     if (sk_buf.len != PQ_SHRINCS_SK_LEN) {
         mp_raise_ValueError(MP_ERROR_TEXT("Expected 96-byte sk"));
     }
-    uint32_t q = (uint32_t)mp_obj_get_int(args[1]);
-    if (q > PQ_SHRINCS_B_HSF) {
-        mp_raise_ValueError(MP_ERROR_TEXT("State q exhausted"));
+    mp_int_t q_i = mp_obj_get_int(args[1]);
+    if (q_i < 0 || q_i > (mp_int_t)PQ_SHRINCS_B_HSF) {
+        mp_raise_ValueError(MP_ERROR_TEXT("State q out of range"));
     }
+    uint32_t q = (uint32_t)q_i;
     mp_get_buffer_raise(args[2], &msg_buf, MP_BUFFER_READ);
-    uint32_t swn = (n_args >= 4) ? (uint32_t)mp_obj_get_int(args[3]) : 2040U;
+    mp_int_t swn_i = (n_args >= 4) ? mp_obj_get_int(args[3]) : 2040;
+    if (swn_i != 2040) {
+        mp_raise_ValueError(MP_ERROR_TEXT("Unsupported SHRINCS-B swn (expected 2040)"));
+    }
+    uint32_t swn = (uint32_t)swn_i;
 
     size_t max_sig = PQ_SHRINCS_B_SF_SIG_LEN(q + 1);
     uint8_t *sig = m_new(uint8_t, max_sig);
@@ -319,7 +338,11 @@ STATIC mp_obj_t mod_pq_shrincs_b_verify(size_t n_args, const mp_obj_t *args) {
     }
     mp_get_buffer_raise(args[1], &msg_buf, MP_BUFFER_READ);
     mp_get_buffer_raise(args[2], &sig_buf, MP_BUFFER_READ);
-    uint32_t swn = (n_args >= 4) ? (uint32_t)mp_obj_get_int(args[3]) : 2040U;
+    mp_int_t swn_i = (n_args >= 4) ? mp_obj_get_int(args[3]) : 2040;
+    if (swn_i != 2040) {
+        mp_raise_ValueError(MP_ERROR_TEXT("Unsupported SHRINCS-B swn (expected 2040)"));
+    }
+    uint32_t swn = (uint32_t)swn_i;
 
     uint32_t ok = shrincs_b_verify_stateful((const uint8_t *)pk_buf.buf,
                                             (const uint8_t *)msg_buf.buf, (uint32_t)msg_buf.len,
@@ -342,7 +365,11 @@ STATIC mp_obj_t mod_pq_xmss_keygen(size_t n_args, const mp_obj_t *args) {
     if (seed_buf.len != 32) {
         mp_raise_ValueError(MP_ERROR_TEXT("Expected 32-byte seed"));
     }
-    uint32_t oid = (n_args >= 2) ? (uint32_t)mp_obj_get_int(args[1]) : PQ_XMSS_DEFAULT_OID;
+    mp_int_t oid_i = (n_args >= 2) ? mp_obj_get_int(args[1]) : (mp_int_t)PQ_XMSS_DEFAULT_OID;
+    if (oid_i != (mp_int_t)PQ_XMSS_DEFAULT_OID) {
+        mp_raise_ValueError(MP_ERROR_TEXT("Only XMSS OID 0x000000ff is supported"));
+    }
+    uint32_t oid = PQ_XMSS_DEFAULT_OID;
 
     xmss_params params;
     if (xmss_parse_oid(&params, oid) != 0) {
@@ -387,19 +414,21 @@ STATIC mp_obj_t mod_pq_xmss_sign(mp_obj_t sk_obj_in, mp_obj_t msg_obj) {
         mp_raise_ValueError(MP_ERROR_TEXT("Invalid XMSS sk"));
     }
 
-    uint8_t *sk_copy = m_new(uint8_t, sk_buf.len);
-    memcpy(sk_copy, sk_buf.buf, sk_buf.len);
-
+    const uint8_t *sk_in = (const uint8_t *)sk_buf.buf;
     uint32_t oid = 0;
     for (unsigned int i = 0; i < XMSS_OID_LEN; i++) {
-        oid |= (uint32_t)sk_copy[XMSS_OID_LEN - i - 1] << (i * 8);
+        oid |= (uint32_t)sk_in[XMSS_OID_LEN - i - 1] << (i * 8);
     }
     xmss_params params;
-    if (xmss_parse_oid(&params, oid) != 0) {
-        pq_memzero(sk_copy, sk_buf.len);
-        m_del(uint8_t, sk_copy, sk_buf.len);
-        mp_raise_ValueError(MP_ERROR_TEXT("Invalid OID in XMSS sk"));
+    if (oid != PQ_XMSS_DEFAULT_OID || xmss_parse_oid(&params, oid) != 0) {
+        mp_raise_ValueError(MP_ERROR_TEXT("Unsupported OID in XMSS sk"));
     }
+    if (sk_buf.len != XMSS_OID_LEN + (size_t)params.sk_bytes) {
+        mp_raise_ValueError(MP_ERROR_TEXT("Invalid XMSS sk length"));
+    }
+
+    uint8_t *sk_copy = m_new(uint8_t, sk_buf.len);
+    memcpy(sk_copy, sk_in, sk_buf.len);
 
     size_t sm_max = (size_t)params.sig_bytes + msg_buf.len;
     uint8_t *sm = m_new(uint8_t, sm_max);
@@ -438,6 +467,22 @@ STATIC mp_obj_t mod_pq_xmss_verify(mp_obj_t pk_obj, mp_obj_t msg_obj, mp_obj_t s
         mp_raise_ValueError(MP_ERROR_TEXT("Invalid XMSS pk"));
     }
 
+    const uint8_t *pk_in = (const uint8_t *)pk_buf.buf;
+    uint32_t oid = 0;
+    for (unsigned int i = 0; i < XMSS_OID_LEN; i++) {
+        oid |= (uint32_t)pk_in[XMSS_OID_LEN - i - 1] << (i * 8);
+    }
+    xmss_params params;
+    if (oid != PQ_XMSS_DEFAULT_OID || xmss_parse_oid(&params, oid) != 0) {
+        mp_raise_ValueError(MP_ERROR_TEXT("Unsupported OID in XMSS pk"));
+    }
+    if (pk_buf.len != XMSS_OID_LEN + (size_t)params.pk_bytes) {
+        mp_raise_ValueError(MP_ERROR_TEXT("Invalid XMSS pk length"));
+    }
+    if (sig_buf.len != (size_t)params.sig_bytes) {
+        return mp_const_false;
+    }
+
     size_t sm_len = sig_buf.len + msg_buf.len;
     uint8_t *sm = m_new(uint8_t, sm_len);
     uint8_t *m_out = m_new(uint8_t, sm_len);
@@ -445,7 +490,7 @@ STATIC mp_obj_t mod_pq_xmss_verify(mp_obj_t pk_obj, mp_obj_t msg_obj, mp_obj_t s
     memcpy(sm + sig_buf.len, msg_buf.buf, msg_buf.len);
 
     unsigned long long mlen_out = 0;
-    int ret = xmss_sign_open(m_out, &mlen_out, sm, sm_len, (const unsigned char *)pk_buf.buf);
+    int ret = xmss_sign_open(m_out, &mlen_out, sm, sm_len, (const unsigned char *)pk_in);
     bool ok = (ret == 0) && ((size_t)mlen_out == msg_buf.len) &&
               (memcmp(m_out, msg_buf.buf, msg_buf.len) == 0);
 
@@ -488,4 +533,8 @@ const mp_obj_module_t pqbench_user_cmodule = {
     .globals = (mp_obj_dict_t *)&pqbench_module_globals,
 };
 
-MP_REGISTER_MODULE(MP_QSTR_pqbench, pqbench_user_cmodule, 1);
+#ifndef MODULE_PQBENCH_ENABLED
+#define MODULE_PQBENCH_ENABLED 0
+#endif
+
+MP_REGISTER_MODULE(MP_QSTR_pqbench, pqbench_user_cmodule, MODULE_PQBENCH_ENABLED);

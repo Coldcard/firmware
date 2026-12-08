@@ -105,7 +105,10 @@ uint32_t shrincs_sign_stateful(const uint8_t* message, uint32_t message_len, Sec
 
     setLayerAddress(adrs, 0);
     setTreeAddress(adrs, 0, 0);
-    wots_sign(message, message_len, sk->seed, sk->prf, sk->pk.seed, sk->pk.root, &hash_ctx, adrs, q, 1, 0, out + N, swn, cb, cb_userdata, 0, 700);
+    if (!wots_sign(message, message_len, sk->seed, sk->prf, sk->pk.seed, sk->pk.root, &hash_ctx, adrs, q, 1, 0, out + N, swn, cb, cb_userdata, 0, 700))
+    {
+        return 0;
+    }
     uxmss_auth_path(sk->seed, &hash_ctx, adrs, q, out + N + WOTS_SIGN_LEN, cb, cb_userdata, 700, 900);
 
     state->q = q;
@@ -167,6 +170,11 @@ uint32_t shrincs_sign_stateless(const uint8_t* message, uint32_t message_len, Se
 
 uint32_t shrincs_verify_stateful(const uint8_t* message, uint32_t message_len, const uint8_t* sig, uint32_t sig_len, PublicKey* pk, uint32_t swn)
 {
+    if (sig_len < N + WOTS_SIGN_LEN + N)
+    {
+        return 0;
+    }
+
     uint8_t adrs[32] = {0};
     uint8_t sl[N];
     memcpy(sl, sig, N);
@@ -199,7 +207,10 @@ uint32_t shrincs_verify_stateful(const uint8_t* message, uint32_t message_len, c
     for (int j = 0; j < (last_sf_level ? 2 : 1); j++)
     {
         uint8_t sf[N];
-        uxmss_pk_from_sig(uxmss_sig, uxmss_sig + WOTS_SIGN_LEN, message, message_len, pk->root, &hash_ctx, adrs, last_sf_level ? HSF + j : q_raw, sf, swn);
+        if (!uxmss_pk_from_sig(uxmss_sig, uxmss_sig + WOTS_SIGN_LEN, message, message_len, pk->root, &hash_ctx, adrs, last_sf_level ? HSF + j : q_raw, sf, swn))
+        {
+            continue;
+        }
 
         uint8_t root[N];
         setTypeAndClear(adrs, ROOT);

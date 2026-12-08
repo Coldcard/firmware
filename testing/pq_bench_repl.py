@@ -65,6 +65,7 @@ def main():
     p.add_argument("--iters", type=int, default=1, help="Iterations per scheme (default: 1)")
     p.add_argument("--sw", action="store_true", help="Force SW SHA-256 in --mode full")
     p.add_argument("--swn140", action="store_true", help="Include slow SHRINCS-L swn=140 overgrinding")
+    p.add_argument("--timeout", type=float, default=600.0, help="Idle timeout in seconds (default: 600)")
     p.add_argument("--print-only", action="store_true", help="Print the REPL command without opening serial")
     args = p.parse_args()
 
@@ -98,26 +99,55 @@ def main():
             sys.stdout.flush()
 
         sentinel = "__PQ_BENCH_DONE__"
-        line = "%s; print(%r)\r\n" % (cmd, sentinel)
+        # Split the literal in the command so REPL echo never contains `sentinel` verbatim.
+        line = '%s; print("__PQ_BENCH_" + "DONE__")\r\n' % cmd
         print("\n>>> Sending: %s\n" % cmd)
         ser.write(line.encode("utf-8"))
         ser.flush()
 
-        buf = ""
+        pending = ""
+        saw_done = False
+        saw_error = False
+        saw_output_line = False
+        last_rx = time.monotonic()
         while True:
             chunk = ser.read(256)
             if chunk:
+                last_rx = time.monotonic()
                 text = chunk.decode("utf-8", errors="replace")
                 sys.stdout.write(text)
                 sys.stdout.flush()
-                buf = (buf + text)[-256:]
-                if sentinel in buf:
+                pending += text
+                while "\n" in pending:
+                    out_line, pending = pending.split("\n", 1)
+                    stripped = out_line.strip("\r ")
+                    if stripped == sentinel:
+                        saw_done = True
+                        break
+                    if stripped.startswith("Traceback (most recent call last):"):
+                        saw_error = True
+                    if stripped and not stripped.startswith(">>>"):
+                        saw_output_line = True
+                if saw_done:
                     break
+                if saw_error and pending.endswith(">>> "):
+                    break
+                if saw_output_line and pending.endswith(">>> ") and not saw_done:
+                    # REPL returned to prompt without printing completion sentinel
+                    saw_error = True
+                    break
+            elif time.monotonic() - last_rx > args.timeout:
+                print("\nTimed out waiting for REPL completion.", file=sys.stderr)
+                return 1
     except KeyboardInterrupt:
         ser.write(b"\x03")
         print("\nInterrupted.")
+        return 130
     finally:
         ser.close()
+    if saw_error or not saw_done:
+        print("\nBenchmark failed (REPL did not complete cleanly).", file=sys.stderr)
+        return 1
     return 0
 
 

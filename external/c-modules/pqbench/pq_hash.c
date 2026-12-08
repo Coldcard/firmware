@@ -670,10 +670,22 @@ static inline uint32_t swar_sum_w256(uint32_t h0, uint32_t h1, uint32_t h2, uint
  * Pipelined hardware WOTS+C grinder for SHRINCS-L (w=4) and SHRINCS-B (w=256).
  * Overlaps the SWAR digit sum of trial `ctr` with HW SHA-256 compression of `ctr + 1`.
  */
-uint32_t pq_shrincs_grind_hw(const uint8_t pk_seed[16], const uint8_t adrs[32],
-                             const uint8_t digest[16], uint32_t w, uint32_t swn,
-                             uint8_t res_out[16]) {
+bool pq_shrincs_grind_hw(const uint8_t pk_seed[16], const uint8_t adrs[32],
+                         const uint8_t digest[16], uint32_t w, uint32_t swn,
+                         uint32_t *ctr_out, uint8_t res_out[16]) {
 #if PQ_HAS_HW_HASH
+    if (w == 4U) {
+        if (swn > 192U) {
+            return false;
+        }
+    } else if (w == 256U) {
+        if (swn > 4080U) {
+            return false;
+        }
+    } else {
+        return false;
+    }
+
     uint32_t p0 = load_be32(pk_seed +  0);
     uint32_t p1 = load_be32(pk_seed +  4);
     uint32_t p2 = load_be32(pk_seed +  8);
@@ -721,7 +733,8 @@ uint32_t pq_shrincs_grind_hw(const uint8_t pk_seed[16], const uint8_t adrs[32],
                 store_be32(res_out +  4, h1);
                 store_be32(res_out +  8, h2);
                 store_be32(res_out + 12, h3);
-                return ctr;
+                *ctr_out = ctr;
+                return true;
             }
         }
     } else {
@@ -741,17 +754,18 @@ uint32_t pq_shrincs_grind_hw(const uint8_t pk_seed[16], const uint8_t adrs[32],
                 store_be32(res_out +  4, h1);
                 store_be32(res_out +  8, h2);
                 store_be32(res_out + 12, h3);
-                return ctr;
+                *ctr_out = ctr;
+                return true;
             }
         }
     }
 #undef START_GRIND_HASH
     while (!(HASH->SR & HASH_SR_DCIS)) {
     }
-    return 0;
+    return false;
 #else
-    (void)pk_seed; (void)adrs; (void)digest; (void)w; (void)swn; (void)res_out;
-    return 0;
+    (void)pk_seed; (void)adrs; (void)digest; (void)w; (void)swn; (void)ctr_out; (void)res_out;
+    return false;
 #endif
 }
 

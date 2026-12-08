@@ -702,6 +702,11 @@ int slh_verify_internal(const uint8_t *m, size_t m_sz, const uint8_t *sig,
   slh_var_t var;
   uint8_t digest[SLH_MAX_M];
 
+  if (sig_sz != slh_sig_sz(prm))
+  {
+    return 0; /* false */
+  }
+
   /* use Hmsg directly */
   prm->mk_var(&var, pk, NULL, prm);
   prm->h_msg(&var, digest, sig, m, m_sz, NULL, SLH_CTX_SZ_NO_CONTEXT);
@@ -719,7 +724,7 @@ int slh_verify(const uint8_t *m, size_t m_sz, const uint8_t *sig, size_t sig_sz,
   slh_var_t var;
   uint8_t digest[SLH_MAX_M];
 
-  if (ctx_sz > 255)
+  if (ctx_sz > 255 || sig_sz != slh_sig_sz(prm))
   {
     return 0; /* false */
   }

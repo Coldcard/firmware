@@ -192,19 +192,25 @@ static int xmssmt_core_sign_cb(const xmss_params *params,
     memcpy(sm + params->sig_bytes, m, mlen);
     *smlen = params->sig_bytes + mlen;
 
-    idx = (unsigned long)bytes_to_ull(sk, params->index_bytes);
+    unsigned long long max_idx = (params->full_height == 64)
+        ? (~0ULL - 1ULL)
+        : ((1ULL << params->full_height) - 1ULL);
+    int is_last_leaf;
 
-    if (idx >= ((1ULL << params->full_height) - 1)) {
+    idx = bytes_to_ull(sk, params->index_bytes);
+
+    if (idx > max_idx) {
         memset(sk, 0xFF, params->index_bytes);
         memset(sk + params->index_bytes, 0, (params->sk_bytes - params->index_bytes));
-        if (idx > ((1ULL << params->full_height) - 1))
-            return -2;
-        if ((params->full_height == 64) && (idx == ((1ULL << params->full_height) - 1)))
-            return -2;
+        return -2;
     }
 
+    is_last_leaf = (idx == max_idx);
+
     memcpy(sm, sk, params->index_bytes);
-    ull_to_bytes(sk, params->index_bytes, idx + 1);
+    if (!is_last_leaf) {
+        ull_to_bytes(sk, params->index_bytes, idx + 1);
+    }
 
     ull_to_bytes(idx_bytes_32, 32, idx);
     prf(params, sm + params->index_bytes, idx_bytes_32, sk_prf);
@@ -230,6 +236,11 @@ static int xmssmt_core_sign_cb(const xmss_params *params,
         treehash(params, root, sm, sk_seed, pub_seed, idx_leaf, ots_addr,
                  cb, cb_userdata);
         sm += params->tree_height*params->n;
+    }
+
+    if (is_last_leaf) {
+        memset(sk, 0xFF, params->index_bytes);
+        memset(sk + params->index_bytes, 0, (params->sk_bytes - params->index_bytes));
     }
 
     return 0;

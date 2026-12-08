@@ -107,8 +107,12 @@ void wots_pk_gen(const uint8_t* sk_seed, SHA256_CTX* hash_ctx, uint8_t* adrs, ui
     sha256_finalize(&ctx, out);
 }
 
-uint32_t wots_grind(const uint8_t* message, uint32_t message_len, SHA256_CTX* hash_ctx, uint8_t* adrs, uint32_t keypair, uint8_t* msg_out, uint32_t sf, uint32_t swn, shrincs_progress_cb cb, void *cb_ud, uint16_t prog_start, uint16_t prog_end)
+uint32_t wots_grind(const uint8_t* message, uint32_t message_len, SHA256_CTX* hash_ctx, uint8_t* adrs, uint32_t keypair, uint8_t* msg_out, uint32_t sf, uint32_t swn, uint32_t* ctr_out, shrincs_progress_cb cb, void *cb_ud, uint16_t prog_start, uint16_t prog_end)
 {
+    if (swn > L * (W - 1))
+    {
+        return 0;
+    }
     if (sf)
     {
         setTypeAndClear(adrs, SF_WOTS_GRIND);
@@ -123,9 +127,14 @@ uint32_t wots_grind(const uint8_t* message, uint32_t message_len, SHA256_CTX* ha
     if (hash_ctx->use_hw && hash_ctx->buf_len == 64 && message_len == N && cb == NULL)
     {
         uint8_t res[N];
-        uint32_t ctr = pq_shrincs_grind_hw(hash_ctx->buf, adrs, message, W, swn, res);
+        uint32_t ctr = 0;
+        if (!pq_shrincs_grind_hw(hash_ctx->buf, adrs, message, W, swn, &ctr, res))
+        {
+            return 0;
+        }
         base_w(res, msg_out);
-        return ctr;
+        *ctr_out = ctr;
+        return 1;
     }
     
     SHA256_CTX ctx = *hash_ctx;
@@ -163,7 +172,8 @@ uint32_t wots_grind(const uint8_t* message, uint32_t message_len, SHA256_CTX* ha
             if (sum == swn)
             {
                 memcpy(msg_out, tmp_msg, L);
-                return ctr;
+                *ctr_out = ctr;
+                return 1;
             }
         }
         return 0;
@@ -191,11 +201,12 @@ uint32_t wots_grind(const uint8_t* message, uint32_t message_len, SHA256_CTX* ha
         if (sum == swn) 
         {
             memcpy(msg_out, tmp_msg, L);
-            return ctr;
+            *ctr_out = ctr;
+            return 1;
         }
     }
     
-    return 0; // What should we return here?
+    return 0;
 }
 
 uint32_t wots_digest(const uint8_t* message, uint32_t message_len, SHA256_CTX* hash_ctx, uint32_t ctr, uint8_t* adrs, uint32_t keypair, uint8_t* msg_out, uint32_t sf, uint32_t swn)
@@ -231,7 +242,7 @@ uint32_t wots_digest(const uint8_t* message, uint32_t message_len, SHA256_CTX* h
     // return 1;
 }
 
-void wots_sign(const uint8_t* message, uint32_t message_len, const uint8_t* sk_seed, const uint8_t* sk_prf, const uint8_t* pk_seed, const uint8_t* pk_root, SHA256_CTX* hash_ctx, uint8_t* adrs, uint32_t keypair, uint32_t sf, uint32_t is_internal, uint8_t* out, uint32_t swn, shrincs_progress_cb cb, void *cb_ud, uint16_t prog_start, uint16_t prog_end)
+uint32_t wots_sign(const uint8_t* message, uint32_t message_len, const uint8_t* sk_seed, const uint8_t* sk_prf, const uint8_t* pk_seed, const uint8_t* pk_root, SHA256_CTX* hash_ctx, uint8_t* adrs, uint32_t keypair, uint32_t sf, uint32_t is_internal, uint8_t* out, uint32_t swn, shrincs_progress_cb cb, void *cb_ud, uint16_t prog_start, uint16_t prog_end)
 {
     uint32_t WOTS_HASH, WOTS_PRF_TYPE, H_MSG_TYPE;
     if (sf)
@@ -272,7 +283,11 @@ void wots_sign(const uint8_t* message, uint32_t message_len, const uint8_t* sk_s
 
     uint8_t msg[L];
     uint16_t mid = (uint16_t)((uint32_t)prog_start + ((uint32_t)(prog_end - prog_start) * 8 / 10));
-    uint32_t ctr = wots_grind(digest, N, hash_ctx, adrs, keypair, msg, sf, swn, cb, cb_ud, prog_start, mid);
+    uint32_t ctr = 0;
+    if (!wots_grind(digest, N, hash_ctx, adrs, keypair, msg, sf, swn, &ctr, cb, cb_ud, prog_start, mid))
+    {
+        return 0;
+    }
     if (cb) cb(mid, cb_ud);
 
     memcpy(out, r, R_LEN);
@@ -308,6 +323,7 @@ void wots_sign(const uint8_t* message, uint32_t message_len, const uint8_t* sk_s
 
         if (cb) cb((uint16_t)(mid + (uint32_t)(prog_end - mid) * (i + 1) / L), cb_ud);
     }
+    return 1;
 }
 
 uint32_t wots_pk_from_sig(const uint8_t* sig, const uint8_t* message, uint32_t message_len, const uint8_t* pk_root, SHA256_CTX* hash_ctx, uint8_t* adrs, uint32_t keypair, uint32_t sf, uint32_t is_internal, uint8_t* out, uint32_t swn)

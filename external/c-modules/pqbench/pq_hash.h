@@ -60,9 +60,9 @@ void pq_shrincs_h(const uint8_t pk_seed[16], const uint8_t adrs[32],
 void pq_shrincs_chain(const uint8_t pk_seed[16], uint8_t adrs[32],
                       uint32_t start, uint32_t steps,
                       const uint8_t m[16], uint8_t out[16]);
-uint32_t pq_shrincs_grind_hw(const uint8_t pk_seed[16], const uint8_t adrs[32],
-                             const uint8_t digest[16], uint32_t w, uint32_t swn,
-                             uint8_t res_out[16]);
+bool pq_shrincs_grind_hw(const uint8_t pk_seed[16], const uint8_t adrs[32],
+                         const uint8_t digest[16], uint32_t w, uint32_t swn,
+                         uint32_t *ctr_out, uint8_t res_out[16]);
 
 /* XMSS OID 0x000000ff (n=16, padding_len=4, SHA2): PRF_keygen, thash_f, gen_chain, thash_h */
 void pq_xmss_prf_keygen(const uint8_t key[16], const uint8_t pub_seed[16],
