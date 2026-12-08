@@ -142,6 +142,17 @@ def reference_password(length, index):
 
 def test_password_lengths(sim_exec, set_encoded_secret):
     set_encoded_secret(a2b_hex(EXAMPLE_XPRV))
+
+    # Known-good value from pre-PR firmware (fixed length 21, omitted arg).
+    assert reference_password(21, 0) == 'dKLoepugzdVJvdL56ogNV'
+    got = sim_exec("""
+from drv_entro import bip85_derive, bip85_pwd
+secret, _, _, path = bip85_derive(7, 0)
+assert path == 'm/83696968h/707764h/21h/0h'
+RV.write(bip85_pwd(secret))
+""")
+    assert got == 'dKLoepugzdVJvdL56ogNV'
+
     for length in range(21, 87):
         got = sim_exec(f"""
 from drv_entro import bip85_derive, bip85_pwd
