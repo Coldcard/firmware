@@ -36,6 +36,9 @@ your addition and anything else already in this file.**
 - New Feature: SeedQR grid-section view for paper/metal transcription.
   Advanced/Tools → Danger Zone → Seed Functions → Export SeedQR → press (1) for QR sections.
 
+- Bugfix: Abort transaction signing if anything is written to PSRAM during approval,
+  preventing the displayed transaction from differing from the signed one.
+
 # Mk Specific Changes
 
 ## 5.6.? - 2026-10-??

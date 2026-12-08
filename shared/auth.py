@@ -289,6 +289,9 @@ async def try_push_tx(data, txid, txn_sha=None):
 
     return False
 
+class PSRAMModified(Exception):
+    pass
+
 class ApproveTransaction(UserAuthorizedAction):
     def __init__(self, psbt_len, flags=None, psbt_sha=None, input_method=None,
                  output_encoder=None, filename=None, offset=TXN_INPUT_OFFSET):
@@ -367,6 +370,18 @@ class ApproveTransaction(UserAuthorizedAction):
 
         return rv, dest
 
+    def psram_intact(self, hash_now=False):
+        from glob import PSRAM
+        if PSRAM.psram_write_count != self.parsed_write_count:
+            return False
+        return not hash_now or psram_sha256(self.offset, self.psbt_len) == self.parsed_sha
+
+    async def fail_psram_modified(self):
+        psram_wipe(self.offset, self.psbt_len)
+        del self.psbt
+        gc.collect()
+        return await self.failure("Transaction modified")
+
     async def interact(self):
         # Prompt user w/ details and get approval
         from glob import dis, hsm_active
@@ -403,6 +418,8 @@ class ApproveTransaction(UserAuthorizedAction):
         # Do some analysis/ validation
         try:
             await self.psbt.validate()  # might do UX: accept multisig import
+            if not self.psram_intact():
+                raise PSRAMModified
             dis.progress_sofar(10, 100)
 
             if not self.psbt.wif_store:
@@ -421,6 +438,8 @@ class ApproveTransaction(UserAuthorizedAction):
             self.psbt.consider_dangerous_sighash()
             dis.progress_sofar(90, 100)
 
+        except PSRAMModified:
+            return await self.fail_psram_modified()
         except FraudulentChangeOutput as exc:
             #print('FraudulentChangeOutput: ' + exc.args[0])
             return await self.failure(exc.args[0], title='Change Fraud')
@@ -551,6 +570,10 @@ class ApproveTransaction(UserAuthorizedAction):
                     ch = await ux_show_story(msg, title=title, escape=esc)
                     if ch == "2":
                         await TXExplorer.start(self)
+                        if not self.psram_intact():
+                            msg.close()
+                            del msg
+                            return await self.fail_psram_modified()
                         continue
                     else:
                         msg.close()
@@ -599,22 +622,10 @@ class ApproveTransaction(UserAuthorizedAction):
             except:
                 return await self.failure("2FA Failed")
 
-        # the parsed bytes must be unchanged since parse/approval; covers all
-        # input methods and the HSM auto-approval path, as both end up here
-        # - fast path: nothing wrote to PSRAM since we hashed it,
-        #   so there is no need to re-hash in that (common) case
-        from glob import PSRAM
-        if PSRAM.psram_write_count != self.parsed_write_count:
-            if psram_sha256(self.offset, self.psbt_len) != self.parsed_sha:
-                # fail closed: wipe the txn, so no signature over modified data
-                psram_wipe(self.offset, self.psbt_len)
-                del self.psbt
-                gc.collect()
-                return await self.failure("Transaction modified")
-
-            # A writer touched PSRAM outside the active PSBT. The active PSBT is
-            # unchanged, so make this successful re-check the new baseline.
-            self.parsed_write_count = PSRAM.psram_write_count
+        # Any PSRAM write invalidates this approval, even if the original bytes
+        # were restored (ABA). The hash also catches any uninstrumented writer.
+        if not self.psram_intact(hash_now=True):
+            return await self.fail_psram_modified()
 
         # do the actual signing.
         try:
@@ -1682,8 +1693,9 @@ class TXExplorer:
             MenuItem("Inputs", f=TXInpExplorer(user_auth_action).explore),
             MenuItem("Outputs", f=TXOutExplorer(user_auth_action).explore),
         ]
-        the_ux.push(MenuSystem(rv))
-        await the_ux.interact()
+        m = MenuSystem(rv)
+        the_ux.push(m)
+        await m.interact()
 
     def make_ux_msg(self, offset, count):
         from glob import dis

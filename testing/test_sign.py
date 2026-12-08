@@ -5123,6 +5123,117 @@ def test_malformed_p2pk_change_output(fake_txn, start_sign, cap_story, end_sign,
     end_sign(accept=True)
 
 
+def _expect_transaction_modified(dev, wait_for_story, press_cancel):
+    wait_for_story('Transaction modified')
+    press_cancel()
+    with pytest.raises(CCProtoError, match='Transaction modified'):
+        for _ in range(20):
+            done = dev.send_recv(CCProtocolPacker.get_signed_txn(), timeout=1000)
+            assert done is None, "Device returned a signed transaction"
+            time.sleep(.1)
+
+
+def test_aba_psbt_during_multisig_import(dev, settings_set, settings_get, settings_remove, request,
+                                         goto_home, make_multisig, fake_ms_txn, start_sign,
+                                         wait_for_story, press_select, press_cancel):
+    goto_home()
+    for key in ('chain', 'multisig', 'pms'):
+        old = settings_get(key)
+        if old is None:
+            request.addfinalizer(lambda k=key: settings_remove(k))
+        else:
+            request.addfinalizer(lambda k=key, v=old: settings_set(k, v))
+    settings_set('chain', 'XTN')
+    settings_set('multisig', [])
+    settings_set('pms', 1)  # Offer Import
+
+    keys = make_multisig(2, 2, deriv='m/45h', netcode='XTN')
+    total_in, fee = 100_000_000, 10_000
+    psbt_a = fake_ms_txn(1, 2, 2, keys, fee=fee,
+                         outvals=[90_000_000, total_in - 90_000_000 - fee],
+                         outstyles=['p2wpkh'], change_outputs=[1], incl_xpubs=True,
+                         psbt_v2=False)
+
+    po_a = BasicPSBT().parse(psbt_a)
+    tx_a = CTransaction()
+    tx_a.deserialize(BytesIO(po_a.txn))
+    tx_a.vout[0].scriptPubKey = b'\x00\x14' + bytes([0xaa] * 20)
+    po_a.txn = tx_a.serialize()
+    buf = BytesIO()
+    po_a.serialize(buf)
+    psbt_a = buf.getvalue()
+
+    po_b = BasicPSBT().parse(psbt_a)
+    tx_b = CTransaction()
+    tx_b.deserialize(BytesIO(po_b.txn))
+    tx_b.vout[0].nValue = 100_000
+    tx_b.vout[0].scriptPubKey = b'\x00\x14' + bytes([0xbb] * 20)
+    tx_b.vout[1].nValue = total_in - 100_000 - fee
+    po_b.txn = tx_b.serialize()
+    buf = BytesIO()
+    po_b.serialize(buf)
+    psbt_b = buf.getvalue()
+
+    assert len(psbt_a) == len(psbt_b) and psbt_a != psbt_b
+
+    start_sign(psbt_a)
+    wait_for_story('Create new multisig wallet?')
+
+    dev.upload_file(psbt_b)
+    press_select()
+    dev.upload_file(psbt_a)         # ABA: original bytes restored before signing
+
+    _expect_transaction_modified(dev, wait_for_story, press_cancel)
+
+
+def test_aba_psbt_during_txout_explorer(dev, fake_txn, start_sign, wait_for_story,
+                                        need_keypress, pick_menu_item, press_cancel, is_q1):
+    fee = 10_000
+    vals_a = [9_981_000] + ([1_000] * 9) + [90_000_000]
+    vals_b = [99_881_000] + ([1_000] * 9) + [100_000]
+    assert sum(vals_a) == sum(vals_b) == 100_000_000 - fee
+
+    psbt_a = fake_txn(1, 11, segwit_in=True, fee=fee, outvals=vals_a,
+                      outstyles=['p2wpkh'], change_outputs=[0], psbt_v2=False)
+    po_a = BasicPSBT().parse(psbt_a)
+    tx_a = CTransaction()
+    tx_a.deserialize(BytesIO(po_a.txn))
+    tx_a.vout[10].scriptPubKey = b'\x00\x14' + bytes([0xaa] * 20)
+    po_a.txn = tx_a.serialize()
+    buf = BytesIO()
+    po_a.serialize(buf)
+    psbt_a = buf.getvalue()
+
+    po_b = BasicPSBT().parse(psbt_a)
+    tx_b = CTransaction()
+    tx_b.deserialize(BytesIO(po_b.txn))
+    tx_b.vout[0].nValue = vals_b[0]
+    tx_b.vout[10].nValue = vals_b[10]
+    tx_b.vout[10].scriptPubKey = b'\x00\x14' + bytes([0xbb] * 20)
+    po_b.txn = tx_b.serialize()
+    buf = BytesIO()
+    po_b.serialize(buf)
+    psbt_b = buf.getvalue()
+
+    assert len(psbt_a) == len(psbt_b) and psbt_a != psbt_b
+
+    start_sign(psbt_a)
+    wait_for_story('OK TO SEND?', check_title=True)
+
+    need_keypress('2')
+    pick_menu_item('Outputs')
+    wait_for_story('0-9', check_title=True)
+
+    dev.upload_file(psbt_b)
+    need_keypress(KEY_RIGHT if is_q1 else '9')
+    wait_for_story('10-10', check_title=True)
+    dev.upload_file(psbt_a)         # restore the original bytes before the integrity check
+
+    press_cancel()              # leave output explorer
+    press_cancel()              # leave transaction explorer; must fail here
+    _expect_transaction_modified(dev, wait_for_story, press_cancel)
+
+
 def test_upload_during_approval(dev, fake_txn, start_sign, end_sign, cap_story,
                                 need_keypress, press_cancel):
     # the PSBT in PSRAM must be immutable from review to signing;
@@ -5171,7 +5282,8 @@ def test_upload_during_approval(dev, fake_txn, start_sign, end_sign, cap_story,
     end_sign(accept=True, finalize=True)
 
 
-def test_psbt_mutation_before_signing(dev, fake_txn, start_sign, cap_story,
+@pytest.mark.parametrize('tracked', [True, False])
+def test_psbt_mutation_before_signing(tracked, dev, fake_txn, start_sign, cap_story,
                                       need_keypress, sim_exec, press_cancel):
     # second layer: even if the PSBT bytes in PSRAM are rewritten by
     # any means after review, signing must abort before producing a signature
@@ -5187,8 +5299,12 @@ def test_psbt_mutation_before_signing(dev, fake_txn, start_sign, cap_story,
     else:
         raise pytest.fail('no approval screen')
 
-    # rewrite part of the PSBT in PSRAM, bypassing the USB layer entirely
-    sim_exec("from glob import PSRAM; PSRAM.write(256, bytes(100))")
+    # Rewrite part of the PSBT, bypassing the USB layer. The untracked case
+    # also bypasses the write counter and must be caught by the final hash.
+    if tracked:
+        sim_exec("from glob import PSRAM; PSRAM.write(256, bytes(100))")
+    else:
+        sim_exec("from glob import PSRAM; PSRAM._wr[256:356] = bytes(100)")
 
     # user approves what was originally displayed; must not sign
     need_keypress('y')
@@ -5206,32 +5322,23 @@ def test_psbt_mutation_before_signing(dev, fake_txn, start_sign, cap_story,
     assert 'Transaction modified' in story
     press_cancel()
 
-def test_inactive_psram_region_write_before_signing(fake_txn, start_sign, end_sign,
-                                                     cap_story, sim_exec):
-    # A write to the inactive staging half must trigger a re-hash without
-    # tripping the post-check counter assertion when the active PSBT is intact.
+def test_unrelated_psram_write_before_signing(dev, fake_txn, start_sign, wait_for_story,
+                                               sim_exec, need_keypress, press_cancel):
+    # Any write invalidates the approval, even outside the active PSBT bytes.
     in_psbt = fake_txn(2, 2, segwit_in=True)
     start_sign(in_psbt, finalize=True)
-
-    for _ in range(100):
-        title, story = cap_story()
-        if title == 'OK TO SEND?':
-            break
-        time.sleep(.1)
-    else:
-        raise pytest.fail('no approval screen')
+    wait_for_story('OK TO SEND?', check_title=True)
 
     sim_exec("from glob import PSRAM; import version; "
              "PSRAM.write(version.MAX_TXN_LEN, bytes(100))")
+    need_keypress('y')
 
-    end_sign(accept=True, finalize=True)
+    _expect_transaction_modified(dev, wait_for_story, press_cancel)
 
 def test_psram_write_counter_covers_txn_output_region(sim_exec, sim_eval):
-    # any write into either TXN staging region of PSRAM (input below
-    # MAX_TXN_LEN, output at/above it) must bump the write counter that
-    # gates the pre-signing digest re-check -- otherwise a mutation
-    # staged in the output region (teleport re-sign path) is invisible
-    # to the fast path and never re-hashed
+    # Any write into either TXN staging region must bump the counter that
+    # invalidates the approval; otherwise a mutation staged in the output
+    # region (teleport re-sign path) would be invisible.
     for _ in range(50):
         if sim_eval("(__import__('glob').PSRAM is not None)") == 'True':
             break
