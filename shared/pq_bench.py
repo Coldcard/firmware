@@ -160,23 +160,31 @@ def raw_hash_bench(iters=10000, msg_len=112):
         pqbench.hw_hash(hw)
         gc.collect()
         c0 = pqbench.dwt_cycles()
-        t0 = utime.ticks_us()
+        t0_ms = utime.ticks_ms()
+        t0_us = utime.ticks_us()
         digest = pqbench.sha256_bench(iters, msg_len)
-        dt_us = utime.ticks_diff(utime.ticks_us(), t0)
+        dt_us = utime.ticks_diff(utime.ticks_us(), t0_us)
+        dt_ms = utime.ticks_diff(utime.ticks_ms(), t0_ms)
         c1 = pqbench.dwt_cycles()
         cycles = (c1 - c0) & 0xFFFFFFFF
         tag = "HW" if hw else "SW"
-        hps = (iters * 1000000.0) / dt_us if dt_us > 0 else 0.0
-        # 32-bit DWT->CYCCNT at 120 MHz wraps every 35.79 s
-        if cycles and dt_us < 35000000:
+        # Use ticks_us for sub-500s runs (30-bit ticks_us wraps at ~536.87s), else ticks_ms
+        if dt_ms < 500000 and dt_us > 0:
+            hps = (iters * 1000000.0) / dt_us
+            elapsed_us = dt_us
+        else:
+            hps = (iters * 1000.0) / dt_ms if dt_ms > 0 else 0.0
+            elapsed_us = dt_ms * 1000
+        # 32-bit DWT->CYCCNT at 120 MHz wraps every 35.79 s; guard with ticks_ms
+        if cycles and 0 <= dt_ms < 35000:
             cph_str = "%.1f cyc/hash" % (cycles / iters)
         elif cycles:
             cph_str = "n/a (DWT wrap)"
         else:
             cph_str = "0.0 cyc/hash"
         print("  %s: %d ms | %.0f H/s | %s | digest=%s" % (
-            tag, dt_us // 1000, hps, cph_str, ubinascii.hexlify(digest[:8]).decode()))
-        results[tag] = (dt_us, digest)
+            tag, dt_ms, hps, cph_str, ubinascii.hexlify(digest[:8]).decode()))
+        results[tag] = (elapsed_us, digest)
     if "HW" in results and "SW" in results:
         assert results["HW"][1] == results["SW"][1], "HW/SW SHA-256 digest mismatch!"
         speedup = results["SW"][0] / results["HW"][0]
@@ -192,18 +200,22 @@ def selftest(full=False):
 
     rc = pqbench.selftest()
     assert rc == 0, "pqbench.selftest() failed with rc=%d" % rc
-    print("  [PASS] SHA-256 HW vs SW edge-case & FIPS 180-4 vectors")
+    if pqbench.hw_hash_available():
+        print("  [PASS] SHA-256 HW vs SW edge-case & FIPS 180-4 vectors")
+    else:
+        print("  [PASS] SHA-256 SW edge-case & FIPS 180-4 vectors (no HW)")
 
     raw_hash_bench(iters=5000, msg_len=112)
 
     # Verify HW and SW produce identical keys & valid signatures on SHRINCS-L (fast)
+    st_seed = _seed_i(0, 0x10)
     if pqbench.hw_hash_available():
         pqbench.hw_hash(False)
-        sk_sw, pk_sw = pqbench.shrincs_l_keygen(SEED)
+        sk_sw, pk_sw = pqbench.shrincs_l_keygen(st_seed)
         sig_sw, q_sw = pqbench.shrincs_l_sign(sk_sw, 0, MSG, 96)
 
         pqbench.hw_hash(True)
-        sk_hw, pk_hw = pqbench.shrincs_l_keygen(SEED)
+        sk_hw, pk_hw = pqbench.shrincs_l_keygen(st_seed)
         sig_hw, q_hw = pqbench.shrincs_l_sign(sk_hw, 0, MSG, 96)
 
         assert sk_sw == sk_hw and pk_sw == pk_hw, "SHRINCS-L keygen HW != SW!"
@@ -213,9 +225,9 @@ def selftest(full=False):
 
         # SLH-DSA keygen HW vs SW check
         pqbench.hw_hash(False)
-        slh_sk_sw, slh_pk_sw = pqbench.slh_keygen(SEED, False)
+        slh_sk_sw, slh_pk_sw = pqbench.slh_keygen(st_seed, False)
         pqbench.hw_hash(True)
-        slh_sk_hw, slh_pk_hw = pqbench.slh_keygen(SEED, False)
+        slh_sk_hw, slh_pk_hw = pqbench.slh_keygen(st_seed, False)
         assert slh_sk_sw == slh_sk_hw and slh_pk_sw == slh_pk_hw, "SLH-DSA keygen HW != SW!"
         print("  [PASS] SPHINCS+ 2^40 keygen HW == SW bit-exact")
 
@@ -227,7 +239,7 @@ def selftest(full=False):
             pqbench.hw_hash(True)
             print("  [PASS] SPHINCS+ 2^40 sign & cross-verify (%d B)" % len(slh_sig_hw))
     else:
-        sk, pk = pqbench.shrincs_l_keygen(SEED)
+        sk, pk = pqbench.shrincs_l_keygen(st_seed)
         sig, q = pqbench.shrincs_l_sign(sk, 0, MSG, 96)
         assert len(sig) == 1092 and q == 1 and pqbench.shrincs_l_verify(pk, MSG, sig, 96)
         print("  [PASS] SHRINCS-L (swn=96) verified (%d B)" % len(sig))
@@ -235,8 +247,12 @@ def selftest(full=False):
     print("=== ALL SELFTESTS PASSED ===")
 
 
-def _seed_i(i):
-    return bytes([(b + i) & 0xFF for b in SEED])
+def _seed_i(i, domain=0):
+    b = bytearray(SEED)
+    b[0] = (b[0] ^ domain) & 0xFF
+    b[1] = (b[1] + (i & 0xFF)) & 0xFF
+    b[2] = (b[2] + ((i >> 8) & 0xFF)) & 0xFF
+    return bytes(b)
 
 
 def _msg_i(i):
@@ -256,7 +272,7 @@ def _bench_swn140_core(iters):
     sig_len = 0
     for i in range(iters):
         gc.collect()
-        sk, pk = pqbench.shrincs_l_keygen(_seed_i(i))
+        sk, pk = pqbench.shrincs_l_keygen(_seed_i(i, 0x30))
         m = _msg_i(i)
         t0 = utime.ticks_ms()
         sig, q = pqbench.shrincs_l_sign(sk, 0, m, 140)
@@ -301,7 +317,7 @@ def run(iters=3, hw=True, include_swn140=False, include_xmss=True, include_shrin
     print("\n[1/5] UXMSS (SHRINCS-L, swn=96)")
     keys_l = []
     def _kg_l(i):
-        kp = pqbench.shrincs_l_keygen(_seed_i(i))
+        kp = pqbench.shrincs_l_keygen(_seed_i(i, 0x20))
         keys_l.append(kp)
         return kp
     kg_avg, _, _, _ = _time_iters("SHRINCS-L KeyGen", _kg_l, iters)
@@ -322,7 +338,7 @@ def run(iters=3, hw=True, include_swn140=False, include_xmss=True, include_shrin
         print("\n[2/5] UXMSS (SHRINCS-B, w=256)")
         keys_b = []
         def _kg_b(i):
-            kp = pqbench.shrincs_b_keygen(_seed_i(i))
+            kp = pqbench.shrincs_b_keygen(_seed_i(i, 0x40))
             keys_b.append(kp)
             return kp
         kg_avg, _, _, _ = _time_iters("SHRINCS-B KeyGen", _kg_b, iters)
@@ -335,7 +351,7 @@ def run(iters=3, hw=True, include_swn140=False, include_xmss=True, include_shrin
     # 3. SPHINCS+ 2^40 (reduced SLH-DSA)
     print("\n[3/5] SPHINCS+ 2^40 (reduced SLH-DSA)")
     kg_avg, _, _, (sk_40, pk_40) = _time_iters(
-        "SPHINCS+ 2^40 KeyGen", lambda i: pqbench.slh_keygen(_seed_i(i), False), iters)
+        "SPHINCS+ 2^40 KeyGen", lambda i: pqbench.slh_keygen(_seed_i(i, 0x50), False), iters)
     sg_avg, _, _, sig_40 = _time_iters(
         "SPHINCS+ 2^40 SigGen", lambda i: pqbench.slh_sign(sk_40, _msg_i(i), False), iters)
     assert pqbench.slh_verify(pk_40, _msg_i(iters - 1), sig_40, False), "SPHINCS+ 2^40 verify failed!"
@@ -344,7 +360,7 @@ def run(iters=3, hw=True, include_swn140=False, include_xmss=True, include_shrin
     # 4. SLH-DSA-SHA2-128s (FIPS 205)
     print("\n[4/5] SLH-DSA-SHA2-128s (FIPS 205)")
     kg_avg, _, _, (sk_128, pk_128) = _time_iters(
-        "SLH-DSA-128s KeyGen", lambda i: pqbench.slh_keygen(_seed_i(i), True), iters)
+        "SLH-DSA-128s KeyGen", lambda i: pqbench.slh_keygen(_seed_i(i, 0x60), True), iters)
     sg_avg, _, _, sig_128 = _time_iters(
         "SLH-DSA-128s SigGen", lambda i: pqbench.slh_sign(sk_128, _msg_i(i), True), iters)
     assert pqbench.slh_verify(pk_128, _msg_i(iters - 1), sig_128, True), "SLH-DSA-128s verify failed!"
@@ -354,7 +370,7 @@ def run(iters=3, hw=True, include_swn140=False, include_xmss=True, include_shrin
     if include_xmss:
         print("\n[5/5] XMSS 2^10 (OID 0x000000ff)")
         kg_avg, _, _, (sk_x, pk_x) = _time_iters(
-            "XMSS 2^10 KeyGen", lambda i: pqbench.xmss_keygen(_seed_i(i)), iters)
+            "XMSS 2^10 KeyGen", lambda i: pqbench.xmss_keygen(_seed_i(i, 0x70)), iters)
         xmss_state = [sk_x]
         def _sg_x(i):
             sig, next_sk = pqbench.xmss_sign(xmss_state[0], _msg_i(i))

@@ -32,9 +32,13 @@ SRC_USERMOD += $(addprefix $(PQBENCH_DIR)/, $(PQBENCH_SRC))
 
 CFLAGS_USERMOD += -DMODULE_PQBENCH_ENABLED=1 -I$(PQBENCH_DIR) -I$(PQBENCH_DIR)/compat -I$(PQBENCH_NGU_INC)
 
-# Relax pedantic warnings on upstream PQ reference implementations only
-$(BUILD)/pqbench/%.o: CFLAGS_USERMOD += -Wno-unused-function -Wno-unused-parameter \
-	-Wno-sign-compare -Wno-type-limits -Wno-unused-variable -Wno-maybe-uninitialized \
-	-Wno-missing-field-initializers -O2
+# Relax pedantic warnings on upstream PQ reference implementations only.
+# Deferred (=) evaluation so $(CC) reflects overrides set after py.mk (e.g. CC=clang on macOS).
+PQBENCH_IS_CLANG = $(findstring clang,$(CC))$(shell $(CC) --version 2>&1 | grep -qi clang && echo clang)
+PQBENCH_WARN_FLAGS = -Wno-unused-function -Wno-unused-parameter \
+	-Wno-sign-compare -Wno-type-limits -Wno-unused-variable \
+	-Wno-missing-field-initializers -O2 \
+	$(if $(PQBENCH_IS_CLANG),,-Wno-maybe-uninitialized)
+$(BUILD)/pqbench/%.o: CFLAGS_USERMOD += $(PQBENCH_WARN_FLAGS)
 
 endif

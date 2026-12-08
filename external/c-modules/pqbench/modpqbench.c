@@ -71,8 +71,8 @@ STATIC MP_DEFINE_CONST_FUN_OBJ_1(mod_pq_sha256_obj, mod_pq_sha256);
 /* Micro-benchmark N SHA-256 calls of `msg_len` bytes; returns final digest. */
 STATIC mp_obj_t mod_pq_sha256_bench(size_t n_args, const mp_obj_t *args) {
     mp_int_t iters_i = mp_obj_get_int(args[0]);
-    if (iters_i <= 0) {
-        mp_raise_ValueError(MP_ERROR_TEXT("iters must be > 0"));
+    if (iters_i <= 0 || (uint64_t)iters_i > UINT32_MAX) {
+        mp_raise_ValueError(MP_ERROR_TEXT("1 <= iters <= 2^32-1"));
     }
     mp_int_t msg_len_i = (n_args >= 2) ? mp_obj_get_int(args[1]) : 112;
     if (msg_len_i < 0 || msg_len_i > 2048) {
