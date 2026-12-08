@@ -192,6 +192,7 @@ static inline void hw_feed_zeros12(void) {
 
 static void hw_sha256_raw_n(const uint8_t *in, size_t in_len, uint8_t *out, size_t out_len) {
     HASH->CR = HW_CR_SHA256_8B;
+    HASH->STR = (uint32_t)(8U * (in_len & 3U));
     const uint8_t *p = in;
     size_t rem = in_len;
     while (rem >= 16) {
@@ -259,6 +260,7 @@ void pq_sha256_prefix64_2(const uint8_t pk_seed[16],
     if (g_hw_hash_enabled) {
         size_t total = 64 + a_len + b_len;
         HASH->CR = HW_CR_SHA256_8B;
+        HASH->STR = (uint32_t)(8U * (total & 3U));
         hw_feed_pkseed64_8b(pk_seed);
         hw_feeder_t f = { {0}, 0 };
         hw_feed_bytes(&f, a, a_len);
@@ -293,6 +295,7 @@ void pq_sha256_prefix64_3(const uint8_t pk_seed[16],
     if (g_hw_hash_enabled) {
         size_t total = 64 + a_len + b_len + c_len;
         HASH->CR = HW_CR_SHA256_8B;
+        HASH->STR = (uint32_t)(8U * (total & 3U));
         hw_feed_pkseed64_8b(pk_seed);
         hw_feeder_t f = { {0}, 0 };
         hw_feed_bytes(&f, a, a_len);
@@ -342,6 +345,7 @@ void pq_slh_f(const uint8_t pk_seed[16], const uint8_t adrsc[22],
         uint32_t t3 = load_be32(m + 12);
 
         HASH->CR = HW_CR_SHA256_32B;
+        HASH->STR = 16U;
         HASH->DIN = load_be32(pk_seed +  0);
         HASH->DIN = load_be32(pk_seed +  4);
         HASH->DIN = load_be32(pk_seed +  8);
@@ -390,6 +394,7 @@ void pq_slh_h(const uint8_t pk_seed[16], const uint8_t adrsc[22],
         uint32_t u3 = load_be32(m2 + 12);
 
         HASH->CR = HW_CR_SHA256_32B;
+        HASH->STR = 16U;
         HASH->DIN = load_be32(pk_seed +  0);
         HASH->DIN = load_be32(pk_seed +  4);
         HASH->DIN = load_be32(pk_seed +  8);
@@ -450,6 +455,7 @@ void pq_slh_chain(const uint8_t pk_seed[16], const uint8_t adrsc[22],
         for (uint32_t j = 0; j < steps; j++) {
             uint32_t ctr = start_i + j;
             HASH->CR = HW_CR_SHA256_32B;
+            HASH->STR = 16U;
             HASH->DIN = p0;
             HASH->DIN = p1;
             HASH->DIN = p2;
@@ -498,6 +504,7 @@ void pq_shrincs_f(const uint8_t pk_seed[16], const uint8_t adrs[32],
 #if PQ_HAS_HW_HASH
     if (g_hw_hash_enabled) {
         HASH->CR = HW_CR_SHA256_8B;
+        HASH->STR = 0U;
         hw_feed_pkseed64_8b(pk_seed);
         uint32_t w;
         memcpy(&w, adrs +  0, 4); HASH->DIN = w;
@@ -530,6 +537,7 @@ void pq_shrincs_h(const uint8_t pk_seed[16], const uint8_t adrs[32],
 #if PQ_HAS_HW_HASH
     if (g_hw_hash_enabled) {
         HASH->CR = HW_CR_SHA256_8B;
+        HASH->STR = 0U;
         hw_feed_pkseed64_8b(pk_seed);
         uint32_t w;
         memcpy(&w, adrs +  0, 4); HASH->DIN = w;
@@ -589,6 +597,7 @@ void pq_shrincs_chain(const uint8_t pk_seed[16], uint8_t adrs[32],
         uint32_t t3 = load_be32(m + 12);
 
         uint32_t end = start + steps;
+        HASH->STR = 0U;
         for (uint32_t i = start; i < end; i++) {
             HASH->CR = HW_CR_SHA256_32B;
             HASH->DIN = p0;
@@ -693,6 +702,7 @@ uint32_t pq_shrincs_grind_hw(const uint8_t pk_seed[16], const uint8_t adrs[32],
     HASH->STR = HASH_STR_DCAL; \
 } while (0)
 
+    HASH->STR = 0U;
     START_GRIND_HASH(0U);
     if (w == 4U) {
         for (uint32_t ctr = 0; ctr < 0xFFFFFFFFU; ctr++) {
@@ -753,6 +763,7 @@ void pq_xmss_prf_keygen(const uint8_t key[16], const uint8_t pub_seed[16],
     if (g_hw_hash_enabled) {
         /* padding(4)=4 || key(16) || pub_seed(16) || addr(32) = 68 bytes (17 words) */
         HASH->CR = HW_CR_SHA256_32B;
+        HASH->STR = 0U;
         HASH->DIN = 4U; /* XMSS_HASH_PADDING_PRF_KEYGEN */
         HASH->DIN = load_be32(key +  0);
         HASH->DIN = load_be32(key +  4);
@@ -804,6 +815,7 @@ void pq_xmss_gen_chain(const uint8_t pub_seed[16], uint32_t addr[8],
         if (end > w) {
             end = w;
         }
+        HASH->STR = 0U;
         for (uint32_t i = start; i < end; i++) {
             /* 1) PRF(pub_seed, addr(hash=i, km=0)) -> key (52B = 13 words, 1 block) */
             HASH->CR = HW_CR_SHA256_32B;
@@ -872,6 +884,7 @@ void pq_xmss_thash_h(const uint8_t pub_seed[16], uint32_t addr[8],
 
         /* 1) PRF(pub_seed, addr(km=0)) -> key */
         HASH->CR = HW_CR_SHA256_32B;
+        HASH->STR = 0U;
         HASH->DIN = 3U;
         HASH->DIN = p0; HASH->DIN = p1; HASH->DIN = p2; HASH->DIN = p3;
         HASH->DIN = a0; HASH->DIN = a1; HASH->DIN = a2; HASH->DIN = a3;
