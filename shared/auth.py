@@ -289,6 +289,9 @@ async def try_push_tx(data, txid, txn_sha=None):
 
     return False
 
+class PSRAMModified(Exception):
+    pass
+
 class ApproveTransaction(UserAuthorizedAction):
     def __init__(self, psbt_len, flags=None, psbt_sha=None, input_method=None,
                  output_encoder=None, filename=None, offset=TXN_INPUT_OFFSET):
@@ -415,26 +418,28 @@ class ApproveTransaction(UserAuthorizedAction):
         # Do some analysis/ validation
         try:
             await self.psbt.validate()  # might do UX: accept multisig import
-            psram_modified = not self.psram_intact()
-            if not psram_modified:
-                dis.progress_sofar(10, 100)
+            if not self.psram_intact():
+                raise PSRAMModified
+            dis.progress_sofar(10, 100)
 
-                if not self.psbt.wif_store:
-                    self.psbt.consider_keys()
-                dis.progress_sofar(20, 100)
+            if not self.psbt.wif_store:
+                self.psbt.consider_keys()
+            dis.progress_sofar(20, 100)
 
-                ccc_c_xfp = CCCFeature.get_xfp()  # can be None
-                self.psbt.consider_inputs(cosign_xfp=ccc_c_xfp)
-                if self.psbt.wif_store:
-                    self.psbt.consider_keys()
-                dis.progress_sofar(50, 100)
+            ccc_c_xfp = CCCFeature.get_xfp()  # can be None
+            self.psbt.consider_inputs(cosign_xfp=ccc_c_xfp)
+            if self.psbt.wif_store:
+                self.psbt.consider_keys()
+            dis.progress_sofar(50, 100)
 
-                self.psbt.consider_outputs()
-                dis.progress_sofar(75, 100)
+            self.psbt.consider_outputs()
+            dis.progress_sofar(75, 100)
 
-                self.psbt.consider_dangerous_sighash()
-                dis.progress_sofar(90, 100)
+            self.psbt.consider_dangerous_sighash()
+            dis.progress_sofar(90, 100)
 
+        except PSRAMModified:
+            return await self.fail_psram_modified()
         except FraudulentChangeOutput as exc:
             #print('FraudulentChangeOutput: ' + exc.args[0])
             return await self.failure(exc.args[0], title='Change Fraud')
@@ -453,9 +458,6 @@ class ApproveTransaction(UserAuthorizedAction):
                 msg = "Invalid PSBT"
 
             return await self.failure(msg, exc)
-
-        if psram_modified:
-            return await self.fail_psram_modified()
 
         # early test for spending policy; not an error if violates policy
         # - might add warnings
