@@ -329,3 +329,25 @@ def compare(iters=1, include_xmss=True, include_shrincs_b=True):
         print("  %-24s %9s %9s %6.2fx | %9s %9s %6.2fx" % (
             name, _fmt_ms(hkg), _fmt_ms(skg), kg_x, _fmt_ms(hsg), _fmt_ms(ssg), sg_x))
     print("============================================================================")
+
+
+def swn140_bench(iters=10, hw=True):
+    """Benchmark SHRINCS-L (swn=140 overgrinding) standalone over `iters` messages."""
+    pqbench.hw_hash(hw)
+    mode = "HW SHA-256" if pqbench.hw_hash() else "SW SHA-256"
+    print("\n=== SHRINCS-L (swn=140) Benchmark (%s, %d iters) ===" % (mode, iters))
+    sk, pk = pqbench.shrincs_l_keygen(SEED)
+    times = []
+    for i in range(iters):
+        gc.collect()
+        m = _msg_i(i)
+        t0 = utime.ticks_ms()
+        sig, q = pqbench.shrincs_l_sign(sk, 0, m, 140)
+        dt = utime.ticks_diff(utime.ticks_ms(), t0)
+        assert q == 1 and pqbench.shrincs_l_verify(pk, m, sig, 140), "swn=140 verify failed!"
+        times.append(dt)
+        avg = sum(times) / len(times)
+        print("  [%2d/%d] %s  (avg: %s)" % (i + 1, iters, _fmt_ms(dt), _fmt_ms(avg)))
+    avg = sum(times) / len(times)
+    print("  => avg=%s  min=%s  max=%s" % (_fmt_ms(avg), _fmt_ms(min(times)), _fmt_ms(max(times))))
+    return times

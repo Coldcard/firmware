@@ -21,11 +21,18 @@ void uxmss_treehash(const uint8_t* sk_seed, SHA256_CTX* hash_ctx, uint8_t* adrs,
         setTreeHeight(adrs, (uint32_t)(HSF - level));
         setTreeIndex(adrs, 0);
 
-        SHA256_CTX ctx = *hash_ctx;
-        sha256_add_to_ctx(&ctx, adrs, 32);
-        sha256_add_to_ctx(&ctx, left, N);
-        sha256_add_to_ctx(&ctx, curr, N);
-        sha256_finalize(&ctx, curr);
+        if (hash_ctx->use_hw && hash_ctx->buf_len == 64)
+        {
+            pq_shrincs_h(hash_ctx->buf, adrs, left, curr, curr);
+        }
+        else
+        {
+            SHA256_CTX ctx = *hash_ctx;
+            sha256_add_to_ctx(&ctx, adrs, 32);
+            sha256_add_to_ctx(&ctx, left, N);
+            sha256_add_to_ctx(&ctx, curr, N);
+            sha256_finalize(&ctx, curr);
+        }
     }
 
     memcpy(out, curr, N);

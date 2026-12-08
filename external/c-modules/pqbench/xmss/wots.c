@@ -6,6 +6,7 @@
 #include "wots.h"
 #include "hash_address.h"
 #include "params.h"
+#include "../pq_hash.h"
 
 /**
  * Helper method for pseudorandom key generation.
@@ -20,6 +21,13 @@ static void expand_seed(const xmss_params *params,
 
     set_hash_addr(addr, 0);
     set_key_and_mask(addr, 0);
+    if (pq_hw_hash_enabled() && params->n == 16 && params->padding_len == 4 && params->func == XMSS_SHA2) {
+        for (i = 0; i < params->wots_len; i++) {
+            set_chain_addr(addr, i);
+            pq_xmss_prf_keygen(inseed, pub_seed, addr, outseeds + i * 16);
+        }
+        return;
+    }
     memcpy(buf, pub_seed, params->n);
     for (i = 0; i < params->wots_len; i++) {
         set_chain_addr(addr, i);
@@ -41,6 +49,11 @@ static void gen_chain(const xmss_params *params,
                       const unsigned char *pub_seed, uint32_t addr[8])
 {
     uint32_t i;
+
+    if (pq_hw_hash_enabled() && params->n == 16 && params->padding_len == 4 && params->func == XMSS_SHA2) {
+        pq_xmss_gen_chain(pub_seed, addr, start, steps, params->wots_w, in, out);
+        return;
+    }
 
     /* Initialize out with the value at position 'start'. */
     memcpy(out, in, params->n);

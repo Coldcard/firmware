@@ -24,17 +24,13 @@ void base_w(const uint8_t* message, uint8_t* out_buffer)
 
 void chain(const uint8_t* m, uint32_t start, uint32_t steps, SHA256_CTX* hash_ctx, uint8_t* adrs, uint8_t* out) 
 {
-    memcpy(out, m, N);
-
     if (hash_ctx->use_hw && hash_ctx->buf_len == 64)
     {
-        for (uint32_t i = start; i < start + steps; i++)
-        {
-            setHashAddress(adrs, i);
-            pq_sha256_prefix64_2(hash_ctx->buf, adrs, 32, out, N, out, N);
-        }
+        pq_shrincs_chain(hash_ctx->buf, adrs, start, steps, m, out);
         return;
     }
+
+    memcpy(out, m, N);
 
     for (uint32_t i = start; i < start + steps; i++)
     {
@@ -70,13 +66,19 @@ void wots_pk_gen(const uint8_t* sk_seed, SHA256_CTX* hash_ctx, uint8_t* adrs, ui
         setTypeAndClear(adrs, WOTS_PRF_TYPE);
         setKeyPairAddress(adrs, keypair);
         setChainAddress(adrs, i);
-        
-        SHA256_CTX ctx = *hash_ctx;
-        sha256_add_to_ctx(&ctx, adrs, 32);
-        sha256_add_to_ctx(&ctx, sk_seed, N);
 
         uint8_t sk_i[N];
-        sha256_finalize(&ctx, sk_i);
+        if (hash_ctx->use_hw && hash_ctx->buf_len == 64)
+        {
+            pq_shrincs_f(hash_ctx->buf, adrs, sk_seed, sk_i);
+        }
+        else
+        {
+            SHA256_CTX ctx = *hash_ctx;
+            sha256_add_to_ctx(&ctx, adrs, 32);
+            sha256_add_to_ctx(&ctx, sk_seed, N);
+            sha256_finalize(&ctx, sk_i);
+        }
 
         setTypeAndClear(adrs, WOTS_HASH);
         setKeyPairAddress(adrs, keypair);
@@ -117,6 +119,14 @@ uint32_t wots_grind(const uint8_t* message, uint32_t message_len, SHA256_CTX* ha
     }
 
     setKeyPairAddress(adrs, keypair);
+
+    if (hash_ctx->use_hw && hash_ctx->buf_len == 64 && message_len == N && cb == NULL)
+    {
+        uint8_t res[N];
+        uint32_t ctr = pq_shrincs_grind_hw(hash_ctx->buf, adrs, message, W, swn, res);
+        base_w(res, msg_out);
+        return ctr;
+    }
     
     SHA256_CTX ctx = *hash_ctx;
     sha256_add_to_ctx(&ctx, adrs, 32);
@@ -367,7 +377,13 @@ uint32_t wots_pk_from_sig(const uint8_t* sig, const uint8_t* message, uint32_t m
 
     setTypeAndClear(adrs, WOTS_PK);
     setKeyPairAddress(adrs, keypair);
-    
+
+    if (hash_ctx->use_hw && hash_ctx->buf_len == 64)
+    {
+        pq_sha256_prefix64_2(hash_ctx->buf, adrs, 32, &pk[0][0], L * N, out, N);
+        return 1;
+    }
+
     SHA256_CTX ctx = *hash_ctx;
     sha256_add_to_ctx(&ctx, adrs, 32);
 

@@ -166,7 +166,7 @@ static void sha2_256_prf(slh_var_t *var, uint8_t *h)
   {
     uint8_t adrsc[22];
     adrsc_22(var, adrsc);
-    pq_sha256_prefix64_2(var->pk_seed, adrsc, 22, var->sk_seed, 16, h, 16);
+    pq_slh_f(var->pk_seed, adrsc, var->sk_seed, h);
     return;
   }
 
@@ -300,6 +300,13 @@ static void sha2_256_tl(slh_var_t *var, uint8_t *h, const uint8_t *m,
 
 static void sha2_256_f(slh_var_t *var, uint8_t *h, const uint8_t *m1)
 {
+  if (pq_hw_hash_enabled() && var->prm->n == 16)
+  {
+    uint8_t adrsc[22];
+    adrsc_22(var, adrsc);
+    pq_slh_f(var->pk_seed, adrsc, m1, h);
+    return;
+  }
   sha2_256_tl(var, h, m1, var->prm->n);
 }
 
@@ -316,7 +323,7 @@ static void sha2_256_h(slh_var_t *var, uint8_t *h, const uint8_t *m1,
   {
     uint8_t adrsc[22];
     adrsc_22(var, adrsc);
-    pq_sha256_prefix64_3(var->pk_seed, adrsc, 22, m1, 16, m2, 16, h, 16);
+    pq_slh_h(var->pk_seed, adrsc, m1, m2, h);
     return;
   }
 
@@ -424,16 +431,8 @@ static void sha2_256_chain(slh_var_t *var, uint8_t *tmp, const uint8_t *x,
   if (pq_hw_hash_enabled() && n == 16)
   {
     uint8_t adrsc[22];
-    if (tmp != x)
-    {
-      memcpy(tmp, x, 16);
-    }
     adrsc_22(var, adrsc);
-    for (j = 0; j < s; j++)
-    {
-      slh_tobyte(adrsc + 18, i + j, 4);
-      pq_sha256_prefix64_2(var->pk_seed, adrsc, 22, tmp, 16, tmp, 16);
-    }
+    pq_slh_chain(var->pk_seed, adrsc, i, s, x, tmp);
     return;
   }
 

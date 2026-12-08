@@ -142,6 +142,10 @@ int thash_h(const xmss_params *params,
             unsigned char *out, const unsigned char *in,
             const unsigned char *pub_seed, uint32_t addr[8])
 {
+    if (pq_hw_hash_enabled() && params->n == 16 && params->padding_len == 4 && params->func == XMSS_SHA2) {
+        pq_xmss_thash_h(pub_seed, addr, in, out);
+        return 0;
+    }
     unsigned char buf[params->padding_len + 3 * params->n];
     unsigned char bitmask[2 * params->n];
     unsigned char addr_as_bytes[32];
@@ -174,6 +178,10 @@ int thash_f(const xmss_params *params,
             unsigned char *out, const unsigned char *in,
             const unsigned char *pub_seed, uint32_t addr[8])
 {
+    if (pq_hw_hash_enabled() && params->n == 16 && params->padding_len == 4 && params->func == XMSS_SHA2) {
+        pq_xmss_thash_f(pub_seed, addr, in, out);
+        return 0;
+    }
     unsigned char buf[params->padding_len + 2 * params->n];
     unsigned char bitmask[params->n];
     unsigned char addr_as_bytes[32];

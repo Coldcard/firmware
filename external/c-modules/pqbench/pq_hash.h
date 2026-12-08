@@ -24,10 +24,8 @@ void pq_sha256_raw_n(const uint8_t *in, size_t in_len, uint8_t *out, size_t out_
 void pq_sha256_raw(const uint8_t *in, size_t in_len, uint8_t out[32]);
 
 /*
- * Fast scatter-gather SHA-256 over:
+ * General scatter-gather SHA-256 over:
  *   pk_seed[16] || 0x00*48 || a[a_len] || b[b_len] [|| c[c_len]]
- * Zero heap allocation, zero extra large copy; streams directly to STM32 HASH->DIN
- * when HW hash is enabled.
  */
 void pq_sha256_prefix64_2(const uint8_t pk_seed[16],
                           const uint8_t *a, size_t a_len,
@@ -40,12 +38,45 @@ void pq_sha256_prefix64_3(const uint8_t pk_seed[16],
                           const uint8_t *c, size_t c_len,
                           uint8_t *out, size_t out_len);
 
+/* =========================================================================
+ * Specialized Zero-Overhead Register-Level HW Accelerators (STM32L4S5)
+ * All fall back cleanly to SW when HW hash is unavailable/disabled.
+ * ========================================================================= */
+
+/* SLH-DSA Cat-1 (n=16, 22-byte ADRSc): F/PRF, H, and full WOTS+ chain */
+void pq_slh_f(const uint8_t pk_seed[16], const uint8_t adrsc[22],
+              const uint8_t m[16], uint8_t out[16]);
+void pq_slh_h(const uint8_t pk_seed[16], const uint8_t adrsc[22],
+              const uint8_t m1[16], const uint8_t m2[16], uint8_t out[16]);
+void pq_slh_chain(const uint8_t pk_seed[16], const uint8_t adrsc[22],
+                  uint32_t start_i, uint32_t steps,
+                  const uint8_t x[16], uint8_t tmp[16]);
+
+/* SHRINCS (n=16, 32-byte ADRS): F/PRF, H, full WOTS+C chain, pipelined SWAR grind */
+void pq_shrincs_f(const uint8_t pk_seed[16], const uint8_t adrs[32],
+                  const uint8_t m[16], uint8_t out[16]);
+void pq_shrincs_h(const uint8_t pk_seed[16], const uint8_t adrs[32],
+                  const uint8_t m1[16], const uint8_t m2[16], uint8_t out[16]);
+void pq_shrincs_chain(const uint8_t pk_seed[16], uint8_t adrs[32],
+                      uint32_t start, uint32_t steps,
+                      const uint8_t m[16], uint8_t out[16]);
+uint32_t pq_shrincs_grind_hw(const uint8_t pk_seed[16], const uint8_t adrs[32],
+                             const uint8_t digest[16], uint32_t w, uint32_t swn,
+                             uint8_t res_out[16]);
+
+/* XMSS OID 0x000000ff (n=16, padding_len=4, SHA2): PRF_keygen, thash_f, gen_chain, thash_h */
+void pq_xmss_prf_keygen(const uint8_t key[16], const uint8_t pub_seed[16],
+                        const uint32_t addr[8], uint8_t out[16]);
+void pq_xmss_thash_f(const uint8_t pub_seed[16], uint32_t addr[8],
+                     const uint8_t in[16], uint8_t out[16]);
+void pq_xmss_gen_chain(const uint8_t pub_seed[16], uint32_t addr[8],
+                       uint32_t start, uint32_t steps, uint32_t w,
+                       const uint8_t in[16], uint8_t out[16]);
+void pq_xmss_thash_h(const uint8_t pub_seed[16], uint32_t addr[8],
+                     const uint8_t in[32], uint8_t out[16]);
+
 /*
  * Clonable incremental SHA-256 context for SHRINCS.
- * - In HW mode: buffers up to 128 bytes inline so struct copy (`ctx = *hash_ctx`)
- *   is trivial and `final()` runs in a single bare-metal STM32 HASH call.
- *   Automatically spills to Cifra SW if a message exceeds 128 bytes.
- * - In SW mode: uses Cifra `cf_sha256_context` directly (preserving 64B midstate).
  */
 typedef struct {
     cf_sha256_context sw;
