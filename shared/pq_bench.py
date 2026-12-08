@@ -198,10 +198,13 @@ def selftest(full=False):
     print("hw_hash_available=%s, hw_hash_enabled=%s, mem_free=%d" % (
         pqbench.hw_hash_available(), pqbench.hw_hash(), gc.mem_free()))
 
+    hw_enabled = pqbench.hw_hash()
     rc = pqbench.selftest()
     assert rc == 0, "pqbench.selftest() failed with rc=%d" % rc
-    if pqbench.hw_hash_available():
+    if hw_enabled:
         print("  [PASS] SHA-256 HW vs SW edge-case & FIPS 180-4 vectors")
+    elif pqbench.hw_hash_available():
+        print("  [PASS] SHA-256 SW edge-case & FIPS 180-4 vectors (HW disabled)")
     else:
         print("  [PASS] SHA-256 SW edge-case & FIPS 180-4 vectors (no HW)")
 
