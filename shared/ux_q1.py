@@ -597,7 +597,7 @@ def ux_draw_words(y, num_words, words):
 
     return rv
 
-async def seed_word_entry(prompt, num_words, has_checksum=True, done_cb=None, line2=None):
+async def seed_word_entry(prompt, num_words, has_checksum=True, done_cb=None, line2=None, no_qr=False):
     # Accept a seed phrase, only
     # - replaces WordNestMenu on Q1
     # - max word length is 8, min is 3
@@ -664,7 +664,7 @@ async def seed_word_entry(prompt, num_words, has_checksum=True, done_cb=None, li
         ch = await press.wait()
 
         commit = False
-        if ch == KEY_QR:
+        if ch == KEY_QR and not no_qr:
             try:
                 got = await QRScannerInteraction.scan('Scan seed from a QR code')
                 what, vals = decode_qr_result(got, expect_secret=True)

@@ -521,6 +521,40 @@ KDOloGMDU3fv+Y3NRSe17SoO4uSKo9IUU2+baJ/pqaHZBuvmW6j5nnv/N4M5BCVawiUig/qzExZpFsA7
     title, story = cap_story()
     assert "Good signature by address" in story
 
+
+def test_scan_empty_final_bbqr_part(goto_home, need_keypress, scan_a_qr, cap_screen, cap_story, press_cancel):
+    # Empty final BBQr parts must be rejected cleanly inside the scanner loop
+    # (no exception caught by scan_anything -> no "Unable to decode QR") and
+    # must not poison a subsequent valid series.
+    goto_home()
+    need_keypress(KEY_QR)
+
+    # Arrival order 1: unaligned non-final part, then empty final part.
+    scan_a_qr('B$HU0200AA')
+    time.sleep(.2)
+    scan_a_qr('B$HU0201')
+    time.sleep(.2)
+    scr = cap_screen()
+    assert 'Keep scanning more...' in scr
+    assert 'Unable to decode QR' not in scr
+
+    # Arrival order 2: empty final part first must not be cached as a runt.
+    scan_a_qr('B$HU0201')
+    time.sleep(.2)
+    scr = cap_screen()
+    assert '0 of 2 parts' in scr
+    assert 'Unable to decode QR' not in scr
+
+    # A corrected final part followed by the non-final part must still complete.
+    scan_a_qr('B$HU02016869')       # 'hi'
+    time.sleep(.2)
+    scan_a_qr('B$HU02006f6b')       # 'ok'
+    time.sleep(.5)
+    title, story = cap_story()
+    assert title == 'Simple Text'
+    assert 'okhi' in story
+    press_cancel()
+
 @pytest.mark.qrcode
 @pytest.mark.manual
 @pytest.mark.parametrize("i", range(1,25))

@@ -1162,7 +1162,7 @@ async def sssp_word_challenge(*a):
         if version.has_qwerty:
             # see special rendering code for this case in ux_q1.py:ux_draw_words(num_words=2)
             from ux_q1 import seed_word_entry
-            got_words = await seed_word_entry('First and Last Seed Words', 2, has_checksum=False)
+            got_words = await seed_word_entry('First and Last Seed Words', 2, has_checksum=False, no_qr=True)
         else:
             from seed import WordNestMenu
             got_words = await WordNestMenu.get_n_words(2)

@@ -224,6 +224,14 @@ class BBQrState:
                 dis.draw_bbqr_progress(hdr, self.parts, corrupt=True)
                 return True
 
+            if not raw:
+                # Reject empty parts before caching a final part as a runt or
+                # marking its index as seen.
+                dis.draw_bbqr_progress(hdr, self.parts, corrupt=True)
+                self.reset()
+                self.storage.reset()
+                return True
+
             if hdr.which and (hdr.which == hdr.num_parts-1) and not self.parts:
                 # Problem: this is a runt and we saw it first, we have no idea
                 # where to put it; store as tmp for now.
@@ -282,7 +290,7 @@ class BBQrStorage:
     def save_packet(self, blksize, hdr, which, data):
         # Record bytes (after deserialization, Base32/Hex decoding)
         # - might be zlib compressed still, but certainly binary
-        if not blksize:
+        if not blksize or not data:
             raise BBQrInvalidPart("Empty BBQr part")
 
         if self.hdr:
