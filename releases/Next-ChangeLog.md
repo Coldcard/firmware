@@ -7,6 +7,7 @@ your addition and anything else already in this file.**
 
 # Shared Improvements - Both Mk and Q
 
+- Bugfix: Count only signing inputs (`required_key`) in HSM `min_pct_self_transfer` and `EQ_NUM_OWN_INS_OUTS` rules instead of unverified `num_our_keys` metadata. Thanks to [@xgbtxy](https://github.com/xgbtxy).
 - Bugfix: WIF Store message signatures are now silently invalidated under a Delta PIN.
 - Bugfix: Do not treat P2SH-P2WSH outputs as bare P2SH multisig change when
   the redeem script is missing.

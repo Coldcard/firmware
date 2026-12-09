@@ -1415,6 +1415,50 @@ def test_forged_output_metadata_not_self_transfer(dev, start_hsm, change_hsm, fa
     change_hsm(DICT(rules=[dict(patterns=['EQ_NUM_OWN_INS_OUTS'])]))
     attempt_psbt(psbt, 'unequal number of own inputs and outputs')
 
+
+def test_forged_input_metadata_not_own_input(dev, start_hsm, change_hsm, fake_txn, attempt_psbt):
+    from hashlib import sha256 as _sha256, new as _hashnew
+    from ctransaction import CTxOut
+
+    mk = BIP32Node.from_wallet_key(dev.master_xpub)
+    xfp = mk.fingerprint()
+    foreign_pk = BIP32Node.from_master_secret(b'foreign-hsm-input-key', 'XTN').sec()
+    foreign_pkh = _hashnew('ripemd160', _sha256(foreign_pk).digest()).digest()
+    foreign_spk = b'\x00\x14' + foreign_pkh
+    fake_sig = b'\x30\x06\x02\x01\x01\x02\x01\x01\x01'
+
+    def forge_with_utxo(psbt):
+        inp = psbt.inputs[1]
+        inp.utxo = None
+        inp.witness_utxo = CTxOut(100000, foreign_spk).serialize()
+        inp.part_sigs = {foreign_pk: fake_sig}
+        inp.bip32_paths = {foreign_pk: xfp + struct.pack('<III', 0, 0, 1)}
+
+    psbt1 = fake_txn(2, 3, dev.master_xpub, invals=[100000, 100000],
+                     outvals=[40000, 40000, 119000], change_outputs=[0, 1],
+                     fee=1000, psbt_hacker=forge_with_utxo)
+
+    start_hsm(DICT(warnings_ok=True, rules=[dict(patterns=['EQ_NUM_OWN_INS_OUTS'])]))
+    attempt_psbt(psbt1, 'unequal number of own inputs and outputs')
+
+    change_hsm(DICT(warnings_ok=True, rules=[dict(min_pct_self_transfer=75.0)]))
+    attempt_psbt(psbt1)
+
+    def forge_without_utxo(psbt):
+        inp = psbt.inputs[1]
+        inp.utxo = None
+        inp.witness_utxo = None
+        inp.part_sigs = {foreign_pk: fake_sig}
+        inp.bip32_paths = {foreign_pk: xfp + struct.pack('<III', 0, 0, 1)}
+
+    psbt2 = fake_txn(2, 2, dev.master_xpub, invals=[100000, 100000],
+                     outvals=[80000, 19000], change_outputs=[0],
+                     fee=1000, psbt_hacker=forge_without_utxo)
+
+    attempt_psbt(psbt2)
+    change_hsm(DICT(warnings_ok=True, rules=[dict(patterns=['EQ_NUM_OWN_INS_OUTS'])]))
+    attempt_psbt(psbt2)
+
 @pytest.mark.parametrize('pattern', ['EQ_NUM_INS_OUTS', 'EQ_NUM_OWN_INS_OUTS', 'EQ_OUT_AMOUNTS'] )
 def test_patterns(pattern, dev, start_hsm, fake_txn, attempt_psbt):
     policy = DICT(rules=[dict(patterns=[pattern])])
