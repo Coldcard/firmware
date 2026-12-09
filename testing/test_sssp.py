@@ -318,6 +318,40 @@ def test_magnitude(mag_ok, mag, setup_sssp, bitcoind, settings_set, pick_menu_it
     policy_sign(wo, psbt, violation=None if mag_ok else "magnitude")
 
 
+def test_magnitude_unlimited_zero(setup_sssp, pick_menu_item, enter_number, cap_story,
+                                  press_select, press_cancel, press_delete, settings_get,
+                                  fake_txn, try_sign, goto_home, reset_seed_words):
+    # Setting TX Magnitude to 0 ("Unlimited") must disable magnitude checks rather
+    # than treating 0 as a zero-sat limit that blocks all outgoing spends.
+    setup_sssp("11-11", mag=2)
+
+    pick_menu_item("Edit Policy...")
+    pick_menu_item("Max Magnitude")
+    press_delete()
+    enter_number(0)
+    time.sleep(.1)
+    _, story = cap_story()
+    assert "No check for maximum transaction size will be done." in story
+    press_select()
+    time.sleep(.1)
+    assert settings_get("sssp")["pol"]["mag"] == 0
+    press_cancel()
+
+    pick_menu_item("Test Drive")
+    press_select()
+
+    try:
+        psbt = fake_txn(1, 2, outvals=[int(0.5e8), int(0.49e8)], change_outputs=[1],
+                        fee=int(0.01e8))
+        _, signed = try_sign(psbt, accept=True)
+        assert signed != psbt
+    finally:
+        goto_home()
+        pick_menu_item("EXIT TEST DRIVE")
+        pick_menu_item("Remove Policy")
+        press_select()
+
+
 @pytest.mark.bitcoind
 @pytest.mark.parametrize("whitelist_ok", [True, False])
 def test_whitelist(whitelist_ok, setup_sssp, bitcoind, settings_set, policy_sign,
