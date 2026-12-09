@@ -2238,6 +2238,155 @@ def test_ms_change_fraud(case, pk_num, num_ins, dev, addr_fmt, clear_ms, incl_xp
     assert story.strip() in str(ee.value.args[0])
 
 
+def test_ms_change_cosigner_prefix_spoof(clear_ms, import_ms_wallet, fake_ms_txn,
+                                         start_sign, end_sign, cap_story):
+    M, N = 2, 3
+    clear_ms()
+    keys = import_ms_wallet(M, N, addr_fmt=AF_P2WSH, accept=True)
+
+    def spoof_prefix(data):
+        for idx, (pk, xfp, path) in enumerate(data):
+            if xfp != simulator_fixed_xfp:
+                data[idx] = (pk, xfp, [HARD(99)] + list(path[1:]))
+                break
+
+    psbt = fake_ms_txn(1, 2, M, keys, change_outputs=[0], inp_af=AF_P2WSH,
+                       hack_change_out=lambda idx: dict(tweak_pubkeys=spoof_prefix))
+    start_sign(psbt)
+    time.sleep(.2)
+    title, story = cap_story()
+    assert 'OK TO SEND' in title
+    assert 'Change back' not in story and 'Consolidating' not in story
+    assert 'Sending' in story
+    end_sign(accept=False)
+
+
+def test_ms_send_between_wallets(clear_ms, import_ms_wallet, fake_ms_txn,
+                                 start_sign, end_sign, cap_story):
+    M, N = 2, 3
+    clear_ms()
+    keys_a = import_ms_wallet(M, N, name='wallet_a', unique=1, addr_fmt=AF_P2WSH, accept=True)
+    keys_b = import_ms_wallet(M, N, name='wallet_b', unique=2, addr_fmt=AF_P2WSH, accept=True)
+
+    # Spend from wallet A: output 0 sends to wallet B (with B's output derivations),
+    # output 1 is real change back to wallet A.
+    psbt_a = BasicPSBT().parse(fake_ms_txn(1, 2, M, keys_a, change_outputs=[1], inp_af=AF_P2WSH))
+    psbt_b = BasicPSBT().parse(fake_ms_txn(1, 2, M, keys_b, change_outputs=[0], inp_af=AF_P2WSH))
+    addr_b, spk_b, _, _ = make_ms_address(M, keys_b, idx=0, is_change=0, addr_fmt=AF_P2WSH)
+
+    psbt_a.outputs[0] = psbt_b.outputs[0]
+    if psbt_a.txn:
+        tx = CTransaction()
+        tx.deserialize(BytesIO(psbt_a.txn))
+        tx.vout[0].scriptPubKey = spk_b
+        psbt_a.txn = tx.serialize()
+
+    start_sign(psbt_a.as_bytes())
+    time.sleep(.2)
+    title, story = cap_story()
+    assert 'OK TO SEND' in title
+    assert 'Sending' in story and addr_b in story
+    assert 'Change back' in story and 'Consolidating' not in story
+    res = end_sign(accept=True, accept_ms_import=False)
+    signed = BasicPSBT().parse(res)
+    assert len(signed.inputs[0].part_sigs) == 1
+
+
+@pytest.mark.parametrize('path_mapper', [
+    # Standard BIP-45: all cosigners share the same creator index.
+    lambda c: [HARD(45), 1, 1, 0],
+    # Direct /<0;1>/* subderivation directly below m/45h.
+    lambda c: [HARD(45), 1, 0],
+    # Per-cosigner BIP-45 indices 0..N-1.
+    lambda c: [HARD(45), c, 1, 0],
+])
+def test_ms_change_bip45_valid_layouts(path_mapper, clear_ms, import_ms_wallet, fake_ms_txn,
+                                       start_sign, end_sign, cap_story):
+    M, N = 2, 3
+    clear_ms()
+    keys = import_ms_wallet(M, N, addr_fmt=AF_P2WSH, accept=True)
+    psbt = fake_ms_txn(1, 2, M, keys, change_outputs=[0], inp_af=AF_P2WSH,
+                       hack_change_out=lambda idx: dict(path_mapper=path_mapper))
+    start_sign(psbt)
+    time.sleep(.2)
+    title, story = cap_story()
+    assert 'OK TO SEND' in title
+    assert 'Change back' in story
+    res = end_sign(accept=True, accept_ms_import=False)
+    signed = BasicPSBT().parse(res)
+    assert len(signed.inputs[0].part_sigs) == 1
+
+
+def test_ms_change_mixed_enrolled_origins(clear_ms, make_multisig, import_ms_wallet, fake_ms_txn,
+                                          start_sign, end_sign, cap_story):
+    # Each cosigner may be enrolled with a different origin prefix as long as
+    # change outputs derive /<0;1>/* directly under each enrolled origin.
+    M, N = 2, 3
+    derivs = ["m/45h/0", "m/45h", "m/48h/1h/0h/2h"]
+    clear_ms()
+    raw_keys = make_multisig(M, N)
+    keys = [(xfp, m, m.subkey_for_path(derivs[i])) for i, (xfp, m, _) in enumerate(raw_keys)]
+    import_ms_wallet(M, N, keys=keys, derivs=derivs, addr_fmt=AF_P2WSH, accept=True)
+
+    psbt = fake_ms_txn(
+        1, 2, M, keys, change_outputs=[0], inp_af=AF_P2WSH,
+        path_mapper=lambda c: str_to_path(derivs[c]) + [1, 0],
+    )
+    start_sign(psbt)
+    time.sleep(.2)
+    title, story = cap_story()
+    assert 'OK TO SEND' in title
+    assert 'Change back' in story
+    res = end_sign(accept=True, accept_ms_import=False)
+    signed = BasicPSBT().parse(res)
+    assert len(signed.inputs[0].part_sigs) == 1
+
+    # Negative cases on the same mixed-origin wallet:
+    # - adding an unenrolled /0 onto the m/45h signer mixes len=3 with len=2
+    # - diverging a single signer's change index
+    for bad_mapper in (
+        lambda c: str_to_path(derivs[c]) + ([0, 1, 0] if c == 1 else [1, 0]),
+        lambda c: str_to_path(derivs[c]) + ([1, 9999] if c == 0 else [1, 0]),
+    ):
+        bad_psbt = fake_ms_txn(
+            1, 2, M, keys, change_outputs=[0], inp_af=AF_P2WSH,
+            path_mapper=bad_mapper,
+        )
+        start_sign(bad_psbt)
+        time.sleep(.2)
+        _, story = cap_story()
+        with pytest.raises(Exception) as ee:
+            end_sign(accept=True, accept_ms_import=False)
+        assert 'Output#0:' in str(ee) and 'wrong XFP/derivs' in str(ee)
+        assert story.strip() in str(ee.value.args[0])
+
+
+@pytest.mark.parametrize('path_mapper', [
+    lambda c: [HARD(45), 0, 1, 0, 42] if c == 0 else [HARD(45), c, 1, 0],
+    lambda c: [HARD(45), 0, 99, 0] if c == 0 else [HARD(45), c, 1, 0],
+    lambda c: [HARD(45), 7, 1, 0] if c == 0 else [HARD(45), c, 1, 0],
+    lambda c: [HARD(45), 0, 1, 9999] if c == 0 else [HARD(45), c, 1, 0],
+    lambda c: [HARD(45), 0, 0, 0] if c == 0 else [HARD(45), c, 1, 0],
+    # Mixing 2-component and 3-component suffixes must be rejected in either order.
+    lambda c: [HARD(45), 1, 0] if c == 0 else [HARD(45), 0, 1, 0],
+    lambda c: [HARD(45), 0, 1, 0] if c == 0 else [HARD(45), 1, 0],
+])
+def test_ms_change_cosigner_invalid_path_rejected(path_mapper, clear_ms, import_ms_wallet,
+                                                  fake_ms_txn, start_sign, end_sign, cap_story):
+    M, N = 2, 3
+    clear_ms()
+    keys = import_ms_wallet(M, N, addr_fmt=AF_P2WSH, accept=True)
+    psbt = fake_ms_txn(1, 2, M, keys, change_outputs=[0], inp_af=AF_P2WSH,
+                       hack_change_out=lambda idx: dict(path_mapper=path_mapper))
+    start_sign(psbt)
+    time.sleep(.2)
+    _, story = cap_story()
+    with pytest.raises(Exception) as ee:
+        end_sign(accept=True, accept_ms_import=False)
+    assert 'Output#0:' in str(ee) and 'wrong XFP/derivs' in str(ee)
+    assert story.strip() in str(ee.value.args[0])
+
+
 @pytest.mark.parametrize('repeat', range(2) )
 def test_iss6743(repeat, set_seed_words, sim_execfile, try_sign, sim_root_dir):
     # from SomberNight <https://github.com/spesmilo/electrum/issues/6743#issuecomment-729965813>
