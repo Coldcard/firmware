@@ -300,30 +300,54 @@ class MultisigWallet(WalletABC):
 
         return matches
 
-    def matching_subpaths(self, xfp_paths):
+    def matching_subpaths(self, xfp_paths, strict=False):
         # Does this wallet use same set of xfp values, and 
         # the same prefix path per-each xfp, as indicated 
         # xfp_paths (unordered)?
-        # - could also check non-prefix part is all non-hardened
+        # - when strict=True (change outputs), enforce one suffix layout and
+        #   shared /{0,1}/{idx} across all cosigners: either /{0,1}/{idx}
+        #   directly under each cosigner's origin prefix, or BIP-45
+        #   /{cosigner}/{0,1}/{idx} when all cosigners use m/45h
         if len(xfp_paths) != len(self.xfp_paths):
             # cannot be the same if  len(w0.N) != len(w1.N)
             # maybe check duplicates first?
             return False
+        shared = None
+        layout = None
         for x in xfp_paths:
             if x[0] not in self.xfp_paths:
                 return False
             prefix = self.xfp_paths[x[0]]
 
-            if len(x) < len(prefix):
+            comm = len(prefix)
+            if len(x) < comm:
                 # PSBT specs a path shorter than wallet's xpub
-                #print('path len: %d vs %d' % (len(prefix), len(x)))
+                #print('path len: %d vs %d' % (comm, len(x)))
                 return False
 
-            comm = len(prefix)
             if tuple(prefix[:comm]) != tuple(x[:comm]):
                 # xfp => maps to wrong path
                 #print('path mismatch:\n%r\n%r\ncomm=%d' % (prefix[:comm], x[:comm], comm))
                 return False
+
+            if strict:
+                sub = x[comm:]
+                if layout is None:
+                    layout = len(sub)
+                elif len(sub) != layout:
+                    return False
+                if layout == 3:
+                    if prefix[1:] != [45 | 0x80000000] or not (0 <= sub[0] < self.N):
+                        return False
+                    sub = sub[1:]
+                elif layout != 2:
+                    return False
+                if sub[0] not in (0, 1) or (sub[1] & 0x80000000):
+                    return False
+                if shared is None:
+                    shared = tuple(sub)
+                elif tuple(sub) != shared:
+                    return False
 
         return True
 

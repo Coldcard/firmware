@@ -73,8 +73,15 @@
     multisig wallets at the same time.
 - we always store xpubs in BIP-32 format, although we can read SLIP132 format (Ypub/Zpub/etc)
 - change outputs (indicated with paths, scripts in output section) must correspond to
-  the active multisig wallet, and cannot be used to describe an unrelated (multisig) wallet.
-- derivation path for each cosigner must be known and consistent with PSBT
+  the active multisig wallet; outputs describing a different multisig wallet (different
+  cosigner origins or address format) are shown as regular external payments rather than change.
+- derivation path for each cosigner must be known and consistent with PSBT. For multisig
+  change outputs, all cosigners must use the same suffix length and share the same
+  non-hardened `/<0;1>/*` branch and address index below their enrolled origin prefix
+  (or `/{c}/<0;1>/*` with `0 <= c < N` when all cosigners are enrolled at `m/45h`);
+  mixing 2- and 3-component suffixes on one output is rejected. For wallets enrolled at
+  `m/45h`, `c` may differ between cosigners (only the branch and address index must match),
+  though if `c` differs, standard BIP-45 recovery will not automatically discover that output.
 - XFP values (fingerprints) MUST be unique for each of the co-signers
 - multisig wallet `name` can only contain printable ASCII characters `range(32, 127)`
 
