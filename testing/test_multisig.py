@@ -4554,7 +4554,7 @@ def test_af_matching_convoluted_case(af, psbt_v2, clear_ms, fake_ms_txn, import_
     title, story = cap_story()
     assert "(1 warning below)" in story
     assert "Limited Signing" in story
-    assert "We are not signing these inputs, because we do not know the key: 0" in story
+    assert "We are not signing 1 input(s), because we do not know the key" in story
     res = end_sign(accept=True)
     po = BasicPSBT().parse(res)
     assert len(po.inputs[0].part_sigs) == 0  # considered not ours

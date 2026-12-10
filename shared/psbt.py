@@ -85,10 +85,6 @@ class HashNDump:
         print(' END')
         return self.rv.digest()
 
-def seq_to_str(seq):
-    # take a set or list of numbers and show a tidy list in order.
-    return ', '.join(str(i) for i in sorted(seq))
-
 def _skip_n_objs(fd, n, cls):
     # skip N sized objects in the stream, for example a vectors of CTxIns
     # - returns starting position
@@ -1167,7 +1163,7 @@ class psbtObject(psbtProxy):
         self._lock_time = None
         self.total_value_out = None
         self.total_value_in = None
-        self.presigned_inputs = set()
+        self.presigned_inputs = 0
         # will be tru if number of change outputs equals to total number of outputs
         self.consolidation_tx = False
         # number of change outputs
@@ -1973,10 +1969,11 @@ class psbtObject(psbtProxy):
         # Look at the UTXO's that we are spending. Do we have them? Do the
         # hashes match, and what values are we getting?
         # Important: parse incoming UTXO to build total input value
-        foreign = []
-        unverified_witness_utxo = []
+        foreign = 0
+        unverified_witness_utxo = 0
+        no_keys = 0
         total_in = 0
-        from_wif_store = []
+        from_wif_store = 0
         prevouts = set()
         foreign_por = False
         ovc = None if self.por322 else history.OutptValueCache.get_cache()
@@ -1993,12 +1990,17 @@ class psbtObject(psbtProxy):
             inp = self.inputs[i]
 
             if not inp.has_utxo():
+                if inp.fully_signed:
+                    self.presigned_inputs += 1
                 if inp.num_our_keys and not inp.fully_signed:
                     # we cannot proceed if the input is ours and there is no UTXO
-                    raise FatalPSBTIssue('Missing own UTXO(s). Cannot determine value being signed')
+                    raise FatalPSBTIssue('i%d: Missing own UTXO(s).'
+                                         ' Cannot determine value being signed' % i)
                 else:
-                    # input clearly not ours
-                    foreign.append(i)
+                    # unsigned foreign input or an already-signed input
+                    foreign += 1
+                    if not inp.fully_signed:
+                        no_keys += 1
                     continue
 
             # pull out just the CTXOut object (expensive)
@@ -2013,7 +2015,7 @@ class psbtObject(psbtProxy):
             # - also finds appropriate multisig wallet to be used
             addr_or_pubkey, subpaths = inp.analyze_input(utxo, self)
             if not inp.utxo and not inp.is_segwit:
-                unverified_witness_utxo.append(i)
+                unverified_witness_utxo += 1
             inp.determine_my_signing_key(i, utxo, addr_or_pubkey, subpaths,
                                          self.my_xfp, self, cosign_xfp)
 
@@ -2030,7 +2032,7 @@ class psbtObject(psbtProxy):
             # determine_my_signing_key is updating fully_signed for multisig inputs
             # based on redeem/witness script
             if inp.fully_signed:
-                self.presigned_inputs.add(i)
+                self.presigned_inputs += 1
 
             if inp.required_key and self.wif_store:
                 is_in = False
@@ -2039,7 +2041,11 @@ class psbtObject(psbtProxy):
                         is_in = True
 
                 if is_in:
-                    from_wif_store.append(i)
+                    from_wif_store += 1
+
+            # required_key, if found, already populated by above determine_my_signing_key
+            if (inp.required_key is None) and (not inp.fully_signed):
+                no_keys += 1
 
             # Check every supplied amount against any cached value, including
             # inputs we will not sign. Proof of Reserves must not modify history.
@@ -2061,7 +2067,9 @@ class psbtObject(psbtProxy):
         if self.presigned_inputs and self.active_multisig:
             for i, txi in self.input_iter():
                 inp = self.inputs[i]
-                if i not in self.presigned_inputs or not inp.is_multisig or not inp.num_our_keys:
+                if not inp.fully_signed or not inp.is_multisig or not inp.num_our_keys:
+                    continue
+                if not inp.has_utxo():
                     continue
                 # Segwit multisig finalization requires the witness-script field.
                 if inp.is_segwit and not inp.witness_script:
@@ -2091,47 +2099,36 @@ class psbtObject(psbtProxy):
             assert not self.por322  # cannot have foreign inputs in POR txn
             self.total_value_in = None
             if foreign:
-                self.warnings.append(
-                    ("Unable to calculate fee", "Some input(s) haven't provided UTXO(s): " + seq_to_str(foreign))
-                )
+                self.warnings.append(("Unable to calculate fee", "%d input(s) haven't provided"
+                                                                 " UTXO." % foreign))
             if unverified_witness_utxo:
-                self.warnings.append(
-                    ("Unable to calculate fee", "Some input(s) provided unverified witness UTXO(s): " +
-                     seq_to_str(unverified_witness_utxo))
-                )
+                self.warnings.append(("Unable to calculate fee", "%d input(s) provided unverified"
+                                                                 " witness UTXO(s)." % unverified_witness_utxo))
 
-        if len(self.presigned_inputs) == self.num_inputs:
+        if self.presigned_inputs == self.num_inputs:
             # Maybe wrong for multisig cases? Maybe they want to add their
             # own signature, even tho N of M is satisfied?!
             raise FatalPSBTIssue('Transaction looks completely signed already?')
 
         # We should know pubkey required for each input now.
         # - but we may not be the signer for those inputs, which is fine.
-        # - TODO: but what if not SIGHASH_ALL
-        no_keys = set(
-            n
-            for n,inp in enumerate(self.inputs)
-            if (inp.required_key is None) and (not inp.fully_signed)
-        )
-        if len(no_keys) >= self.num_inputs:
+        if no_keys >= self.num_inputs:
             raise FatalPSBTIssue(NO_KEY_ERR)
 
         if no_keys:
             # This is seen when you re-sign same signed file by accident (multisig)
-            # - case of len(no_keys)==num_inputs is handled by consider_keys
-            self.warnings.append(('Limited Signing',
-                'We are not signing these inputs, because we do not know the key: ' +
-                        seq_to_str(no_keys)))
+            # - the all-unknown case is rejected above
+            self.warnings.append(('Limited Signing', 'We are not signing %d input(s), because'
+                                                     ' we do not know the key.' % no_keys))
 
         if self.presigned_inputs:
             # this isn't really even an issue for some complex usage cases
-            self.warnings.append(('Partly Signed Already',
-                'Some input(s) provided were already completely signed by other parties: ' +
-                        seq_to_str(self.presigned_inputs)))
+            self.warnings.append(('Partly Signed Already', '%d input(s) provided were already'
+                                                           ' completely signed.' % self.presigned_inputs))
 
         if from_wif_store:
-            self.warnings.append(("WIF Store", "Some input(s) use key from the WIF store: " +
-                                  seq_to_str(from_wif_store)))
+            self.warnings.append(("WIF Store", "%d input(s) use key from the"
+                                               " WIF store." % from_wif_store))
 
         if MultisigWallet.disable_checks:
             self.warnings.append(('Danger', 'Some multisig checks are disabled.'))

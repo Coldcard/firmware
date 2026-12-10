@@ -1810,7 +1810,8 @@ class TXInpExplorer(TXExplorer):
                 addr = None
 
             val, unit = self.chain.render_value(utxo.nValue)
-            item += "=== UTXO ===\n\n%s %s\n\n%s\n\n" % (val, unit, spk)
+            unverified = " (unverified)" if (not inp.utxo and not inp.is_segwit) else ""
+            item += "=== UTXO ===\n\n%s %s%s\n\n%s\n\n" % (val, unit, unverified, spk)
             if addr:
                 item += show_single_address(addr) + "\n\n"
                 qr_items.append(addr)

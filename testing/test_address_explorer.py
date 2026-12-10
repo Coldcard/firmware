@@ -384,7 +384,7 @@ def test_custom_path(path_sidx, which_fmt, addr_vs_path, pick_menu_item, goto_ad
                      verify_qr_address, qr_quality_check, nfc_read_text, get_setting,
                      press_select, press_cancel, is_q1, press_nfc, cap_story,
                      generate_addresses_file, settings_set, set_addr_exp_start_idx,
-                     sign_msg_from_address):
+                     sign_msg_from_address, press_left, press_right):
 
     path, start_idx = path_sidx
     settings_set('aei', True if start_idx else False)
@@ -466,8 +466,8 @@ def test_custom_path(path_sidx, which_fmt, addr_vs_path, pick_menu_item, goto_ad
 
     if is_single:
         # check that lateral scrolling on single address does not cause the yikes
-        need_keypress(KEY_RIGHT if is_q1 else "9")
-        need_keypress(KEY_LEFT if is_q1 else "7")
+        press_right()
+        press_left()
 
         time.sleep(.2)
         title, body = cap_story()
@@ -537,7 +537,7 @@ def test_custom_path(path_sidx, which_fmt, addr_vs_path, pick_menu_item, goto_ad
         for i in range(n):
             qr = verify_qr_address(which_fmt)
             qr_addr_list.append(qr)
-            need_keypress(KEY_RIGHT if is_q1 else "9")
+            press_right()
             time.sleep(.5)
 
         press_cancel()  # QR code on screen
