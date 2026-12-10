@@ -2105,6 +2105,7 @@ def test_zero_xfp(dev, start_sign, end_sign, fake_txn, cap_story):
 
     assert '(1 warning below)' in story
     assert 'Zero XFP' in story
+    assert 'Multisig Wallet:' not in story
 
     # and then signing should work.
     signed = end_sign(True, finalize=True)
