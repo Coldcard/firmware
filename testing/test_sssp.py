@@ -5,9 +5,9 @@
 # run simulator without --eff
 #
 #
-import pytest, time, base64, random
+import pytest, time, base64, random, os, ndef
 from psbt import BasicPSBT
-from ckcc.protocol import CCProtocolPacker
+from ckcc_protocol.protocol import CCProtocolPacker, CCProtoError
 
 
 @pytest.fixture
@@ -832,6 +832,205 @@ def test_sssp_notes_enable(only_q1, setup_sssp):
 def test_sssp_word_check(setup_sssp):
     # just test menu item works
     setup_sssp("11-11", mag=2, vel='6 blocks (hour)', word_check=True)
+
+
+@pytest.fixture
+def policy_challenge_wallet(get_settings, settings_set, settings_remove,
+                            clear_ms, import_ms_wallet):
+    saved = get_settings()
+    try:
+        clear_ms()
+        keys = import_ms_wallet(2, 2, accept=True)
+        yield keys
+    finally:
+        for key in ('ccc', 'sssp', 'multisig', 'lfr'):
+            if key in saved:
+                settings_set(key, saved[key])
+            else:
+                settings_remove(key)
+
+
+@pytest.fixture
+def answer_web2fa(nfc_read, roundtrip_2fa, is_q1, cap_screen, press_select,
+                  press_cancel, enter_number, request):
+    lh = request.config.getoption('--localhost')
+
+    def current_2fa_url():
+        try:
+            contents = nfc_read()
+        except pytest.fail.Exception as exc:
+            # Uninitialized NFC tag before first write fails ccfile_decode in dump_ndef().
+            if 'ccfile_decode' in str(exc):
+                return None
+            raise
+        try:
+            recs = list(ndef.message_decoder(contents))
+        except Exception:
+            return None
+        if len(recs) == 1 and recs[0].type == 'urn:nfc:wkt:U' and 'coldcard.com/2fa?' in recs[0].uri:
+            return recs[0].uri
+        return None
+
+    last_url = [current_2fa_url()]
+
+    def read_2fa_url():
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            url = current_2fa_url()
+            if url and url != last_url[0]:
+                last_url[0] = url
+                return url
+            time.sleep(0.05)
+        raise AssertionError('Timed out waiting for Web 2FA NFC URL')
+
+    def wait_screen_text(needle):
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            if needle in cap_screen():
+                return
+            time.sleep(0.05)
+        raise AssertionError(f'Timed out waiting for {needle!r} on screen: {cap_screen()!r}')
+
+    def doit(label, secret, succeed):
+        if is_q1:
+            wait_screen_text('Tap for 2FA Authentication')
+            assert f'Wallet: {label}'[:34] + '\n' in cap_screen()
+            url = read_2fa_url()
+        else:
+            url = read_2fa_url()
+            # Mk4/Mk5 shows NFC icon animation with no text; give ux_animation a beat to enter wait loop
+            time.sleep(0.15)
+
+        if not succeed:
+            press_cancel()
+            return url
+
+        ans = roundtrip_2fa(url, secret, local=lh)
+        press_select()
+        if is_q1:
+            wait_screen_text('Scan QR shown from Web')
+            request.getfixturevalue('scan_a_qr')(ans)
+        else:
+            wait_screen_text('8-digits From Web')
+            enter_number(ans)
+        return url
+
+    return doit
+
+
+def _new_totp_secret():
+    return base64.b32encode(os.urandom(10)).decode('ascii')
+
+
+@pytest.mark.parametrize('ccc_pass, sssp_2fa, sssp_mag, proceed, sssp_pass, expected', [
+    (False, True,  1000, None, None,  'Spending Policy violation'),
+    (False, True,  None, 'y',  True,  1),              # CCC fails, SSSP 2FA authorizes device sig only
+    (False, True,  None, 'y',  False, '2FA Failed'),   # CCC fails, SSSP 2FA also fails
+    (False, True,  None, 'x',  None,  '2FA Failed'),   # CCC fails, user declines fallback prompt
+    (False, False, None, 'y',  None,  1),              # CCC fails, SSSP allows without 2FA
+    (None,  True,  None, None, None,  2),              # CCC without 2FA overrides SSSP 2FA
+    (True,  True,  None, None, None,  2),              # passing CCC's challenge overrides SSSP 2FA
+])
+def test_ccc_sssp_challenges(ccc_pass, sssp_2fa, sssp_mag, proceed, sssp_pass, expected,
+                             policy_challenge_wallet, answer_web2fa, dev, settings_get, settings_set,
+                             fake_ms_txn, start_sign, wait_for_story, need_keypress, press_cancel):
+    keys = policy_challenge_wallet
+    c_secret = b'CSW is a fraud 0 - 0'
+    ccc_secret = _new_totp_secret() if ccc_pass is not None else ''
+    sssp_secret = _new_totp_secret() if sssp_2fa else ''
+    settings_set('ccc', {
+        'secret': (bytes([len(c_secret)]) + c_secret).hex(), 'c_xfp': keys[0][0],
+        'pol': dict(web2fa=ccc_secret),
+    })
+    settings_set('sssp', {
+        'en': True, 'pol': dict(mag=sssp_mag, web2fa=sssp_secret),
+    })
+
+    start_sign(fake_ms_txn(1, 1, 2, keys))
+    _, story = wait_for_story('OK TO SEND?', check_title=True)
+    assert ('- CCC: Web 2FA required.' in story) == bool(ccc_secret)
+    assert '- SSSP: Web 2FA required.' not in story
+    if sssp_mag:
+        assert settings_get('lfr') == 'magnitude'
+    need_keypress('y')
+
+    if ccc_pass is not None:
+        answer_web2fa('Approve Transaction: Co-Sign', ccc_secret, ccc_pass)
+    if proceed is not None:
+        _, fb_story = wait_for_story('Proceed anyway?')
+        assert ('SSSP Web 2FA required.' in fb_story) == sssp_2fa
+        need_keypress(proceed)
+    if sssp_pass is not None:
+        answer_web2fa('Approve Transaction', sssp_secret, sssp_pass)
+
+    if isinstance(expected, str):
+        wait_for_story(expected)
+        with pytest.raises(CCProtoError, match=expected):
+            dev.send_recv(CCProtocolPacker.get_signed_txn(), timeout=1000)
+    else:
+        wait_for_story('PSBT Signed', check_title=True)
+        result = dev.send_recv(CCProtocolPacker.get_signed_txn(), timeout=1000)
+        signed = BasicPSBT().parse(dev.download_file(*result))
+        txin = signed.inputs[0]
+        assert len(txin.part_sigs) == expected
+        assert any(txin.bip32_paths[pk][:4] == keys[1][1].fingerprint() for pk in txin.part_sigs)
+    press_cancel()
+
+
+def test_ccc_policy_violation_blocks_with_sssp(policy_challenge_wallet, dev, settings_get,
+                                               settings_set, fake_ms_txn, start_sign,
+                                               wait_for_story, press_cancel):
+    keys = policy_challenge_wallet
+    c_secret = b'CSW is a fraud 0 - 0'
+    settings_set('ccc', {
+        'secret': (bytes([len(c_secret)]) + c_secret).hex(), 'c_xfp': keys[0][0],
+        'pol': dict(mag=1000, web2fa=''),
+    })
+    settings_set('sssp', {
+        'en': True, 'pol': dict(mag=None, web2fa=_new_totp_secret()),
+    })
+
+    start_sign(fake_ms_txn(1, 1, 2, keys))
+    wait_for_story('Spending Policy violation')
+    assert settings_get('lfr') == 'has warnings'
+    with pytest.raises(CCProtoError, match='Spending Policy violation'):
+        dev.send_recv(CCProtocolPacker.get_signed_txn(), timeout=1000)
+    press_cancel()
+
+
+@pytest.mark.parametrize('sssp_pass', [True, False])
+def test_sssp_web2fa_non_ccc_tx(sssp_pass, policy_challenge_wallet, answer_web2fa, dev,
+                                settings_set, fake_txn, start_sign, wait_for_story,
+                                need_keypress, press_cancel):
+    keys = policy_challenge_wallet
+    c_secret = b'CSW is a fraud 0 - 0'
+    sssp_secret = _new_totp_secret()
+    settings_set('ccc', {
+        'secret': (bytes([len(c_secret)]) + c_secret).hex(), 'c_xfp': keys[0][0],
+        'pol': dict(web2fa=_new_totp_secret()),
+    })
+    settings_set('sssp', {
+        'en': True, 'pol': dict(mag=None, web2fa=sssp_secret),
+    })
+
+    start_sign(fake_txn(1, 1, segwit_in=True))
+    _, story = wait_for_story('OK TO SEND?', check_title=True)
+    assert '- SSSP: Web 2FA required.' in story
+    assert '- CCC: Web 2FA required.' not in story
+    need_keypress('y')
+
+    answer_web2fa('Approve Transaction', sssp_secret, sssp_pass)
+
+    if sssp_pass:
+        wait_for_story('PSBT Signed', check_title=True)
+        result = dev.send_recv(CCProtocolPacker.get_signed_txn(), timeout=1000)
+        signed = BasicPSBT().parse(dev.download_file(*result))
+        assert len(signed.inputs[0].part_sigs) == 1
+    else:
+        wait_for_story('2FA Failed')
+        with pytest.raises(CCProtoError, match='2FA Failed'):
+            dev.send_recv(CCProtocolPacker.get_signed_txn(), timeout=1000)
+    press_cancel()
 
 
 @pytest.mark.bitcoind

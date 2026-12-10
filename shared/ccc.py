@@ -133,9 +133,7 @@ class SpendingPolicy(dict):
         # Web 2FA
         # - slow, requires UX, and they might not achieve it...
         # - wait until about to do signature
-        if pol.get('web2fa', False):
-            psbt.warnings.append((pol.nvkey.upper(), 'Web 2FA required.'))
-            return True
+        return bool(pol.get('web2fa'))
 
     async def web2fa_challenge(self, msg):
         # they are trying to sign something, so make them get out their phone
