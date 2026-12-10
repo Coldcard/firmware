@@ -21,7 +21,7 @@ from hmac import HMAC
 from onetimepass import get_hotp
 from objstruct import ObjectStruct as DICT
 from txn import render_address, fake_txn
-from psbt import ser_prop_key
+from psbt import BasicPSBT, ser_prop_key
 from helpers import prandom, xfp2str
 from msg import sign_message
 from bip32 import PrivateKey, BIP32Node
@@ -580,6 +580,12 @@ def test_named_wallets(dev, start_hsm, tweak_rule, hsm_status, import_ms_wallet,
     assert wname in stat.summary
     assert 'wallets' not in stat
 
+    # Global multisig XPUBs must not make a singlesig PSBT eligible.
+    ss = BasicPSBT().parse(fake_txn(1, 1, segwit_in=True, psbt_v2=False))
+    with_xpubs = BasicPSBT().parse(fake_ms_txn(1, 1, M, keys, incl_xpubs=True, psbt_v2=False))
+    ss.xpubs = with_xpubs.xpubs
+    attempt_psbt(ss.as_bytes(), 'not multisig')
+
     # simple p2pkh should fail
 
     psbt = fake_txn(1, 2, dev.master_xpub, outvals=[amount, 1E8-amount], change_outputs=[1], fee=0)
@@ -593,6 +599,25 @@ def test_named_wallets(dev, start_hsm, tweak_rule, hsm_status, import_ms_wallet,
     # check ms txn not accepted when rule spec's a single signer
     tweak_rule(0, dict(wallet='1'))
     attempt_psbt(psbt, 'wrong wallet')
+
+
+def test_named_wallets_mixed_inputs(dev, start_hsm, import_ms_wallet, fake_txn,
+                                    fake_ms_txn, attempt_psbt, start_sign):
+    keys = import_ms_wallet(2, 2, name='Mixed-2-of-2', accept=True)
+    start_hsm(DICT(warnings_ok=True, rules=[dict(wallet='Mixed-2-of-2')]))
+
+    mixed = BasicPSBT().parse(fake_txn(2, 1, segwit_in=True, psbt_v2=True))
+    ms = BasicPSBT().parse(fake_ms_txn(1, 1, 2, keys, psbt_v2=True))
+    mixed.inputs[0] = ms.inputs[0]
+
+    start_sign(mixed.as_bytes())
+    resp_len, chk = wait_til_signed(dev)
+    result = BasicPSBT().parse(dev.download_file(resp_len, chk))
+    assert len(result.inputs[0].part_sigs) == 1
+    assert not result.inputs[1].part_sigs
+
+    mixed.inputs.reverse()
+    attempt_psbt(mixed.as_bytes(), 'not multisig')
 
 @pytest.mark.parametrize('with_whitelist_opts', [ False, True])
 def test_whitelist_single(dev, start_hsm, tweak_rule, attempt_psbt, fake_txn, with_whitelist_opts, amount=5E6):

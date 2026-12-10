@@ -516,6 +516,9 @@ class ApproveTransaction(UserAuthorizedAction):
                 for label, m in self.psbt.ux_notes:
                     msg.write('- %s: %s\n' % (label, m))
 
+            if self.psbt.active_multisig:
+                msg.write('Multisig Wallet:\n  %s\n\n' % self.psbt.active_multisig.name)
+
             if self.psbt.warnings:
                 msg.write('---WARNING---\n\n')
 
