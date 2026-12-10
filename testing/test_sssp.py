@@ -7,7 +7,7 @@
 #
 import pytest, time, base64, random
 from psbt import BasicPSBT
-from ckcc.protocol import CCProtocolPacker
+from ckcc_protocol.protocol import CCProtocolPacker
 
 
 @pytest.fixture
@@ -278,6 +278,23 @@ def policy_sign(start_sign, end_sign, cap_story, get_last_violation):
     return doit
 
 
+def test_fee_counts_toward_spending_policy(setup_sssp, settings_set, fake_txn, bip322_txn,
+                                           policy_sign, try_sign, press_cancel):
+    settings_set('sssp', {
+        'en': True, 'pol': dict(mag=100_000, vel=0, addrs=[], web2fa=''),
+    })
+    psbt = fake_txn(1, 1, segwit_in=True, outvals=[99_000_000], change_outputs=[0],
+                    input_amount=100_000_000)
+    proof, _ = bip322_txn([["p2wpkh", None, None], ["p2wpkh", None, 100_000_000]])
+    try_sign(proof)
+    policy_sign(None, base64.b64encode(psbt), violation="magnitude")
+    press_cancel()
+    settings_set('sssp', {
+        'en': True, 'pol': dict(mag=0, vel=0, addrs=[], web2fa=''),
+    })
+    try_sign(psbt, accept=True)
+
+
 @pytest.mark.bitcoind
 @pytest.mark.parametrize("mag_ok", [True, False])
 @pytest.mark.parametrize("mag", [1000000, 2])
@@ -311,7 +328,7 @@ def test_magnitude(mag_ok, mag, setup_sssp, bitcoind, settings_set, pick_menu_it
     bitcoind.supply_wallet.generatetoaddress(1, bitcoind.supply_wallet.getnewaddress())
     # create funded PSBT
     psbt_resp = wo.walletcreatefundedpsbt(
-        [], [{bitcoind.supply_wallet.getnewaddress(): to_send}], 0, {"fee_rate": 2}
+        [], [{bitcoind.supply_wallet.getnewaddress(): to_send}], 0, {"fee_rate": 2, "subtractFeeFromOutputs": [0]}
     )
     psbt = psbt_resp.get("psbt")
 
@@ -348,7 +365,7 @@ def test_whitelist(whitelist_ok, setup_sssp, bitcoind, settings_set, policy_sign
     bitcoind.supply_wallet.generatetoaddress(1, bitcoind.supply_wallet.getnewaddress())
     # create funded PSBT
     psbt_resp = wo.walletcreatefundedpsbt(
-        [], [{send_to: 1}], 0, {"fee_rate": 2}
+        [], [{send_to: 0.5}], 0, {"fee_rate": 2}
     )
     psbt = psbt_resp.get("psbt")
     policy_sign(wo, psbt, violation=None if whitelist_ok else "whitelist")
@@ -376,7 +393,7 @@ def test_velocity(velocity_mi, setup_sssp, bitcoind, settings_set, pick_menu_ite
     bitcoind.supply_wallet.generatetoaddress(1, bitcoind.supply_wallet.getnewaddress())
     # create funded PSBT, first tx
     init_block_height = bitcoind.supply_wallet.getblockchaininfo()["blocks"]  # block height
-    psbt_resp = wo.walletcreatefundedpsbt([], [{bitcoind.supply_wallet.getnewaddress(): 1}],
+    psbt_resp = wo.walletcreatefundedpsbt([], [{bitcoind.supply_wallet.getnewaddress(): 0.5}],
                                           init_block_height)  # nLockTime set to current block height
     psbt = psbt_resp.get("psbt")
     po = BasicPSBT().parse(base64.b64decode(psbt))
@@ -389,7 +406,7 @@ def test_velocity(velocity_mi, setup_sssp, bitcoind, settings_set, pick_menu_ite
     # - check velocity is exactly right to block number vs. required gap
     bitcoind.supply_wallet.generatetoaddress(blocks - 1, bitcoind.supply_wallet.getnewaddress())
     block_height = bitcoind.supply_wallet.getblockchaininfo()["blocks"]
-    psbt_resp = wo.walletcreatefundedpsbt([], [{bitcoind.supply_wallet.getnewaddress(): 1}],
+    psbt_resp = wo.walletcreatefundedpsbt([], [{bitcoind.supply_wallet.getnewaddress(): 0.5}],
                                           block_height)
     psbt = psbt_resp.get("psbt")
     po = BasicPSBT().parse(base64.b64decode(psbt))
@@ -401,7 +418,7 @@ def test_velocity(velocity_mi, setup_sssp, bitcoind, settings_set, pick_menu_ite
     # mine the remaining one block to satisfy velocity policy
     bitcoind.supply_wallet.generatetoaddress(1, bitcoind.supply_wallet.getnewaddress())
     block_height = bitcoind.supply_wallet.getblockchaininfo()["blocks"]
-    psbt_resp = wo.walletcreatefundedpsbt([], [{bitcoind.supply_wallet.getnewaddress(): 1}],
+    psbt_resp = wo.walletcreatefundedpsbt([], [{bitcoind.supply_wallet.getnewaddress(): 0.5}],
                                                    block_height)
     psbt = psbt_resp.get("psbt")
     po = BasicPSBT().parse(base64.b64decode(psbt))
@@ -416,7 +433,7 @@ def test_velocity(velocity_mi, setup_sssp, bitcoind, settings_set, pick_menu_ite
     policy_sign(
         wo,
         wo.walletcreatefundedpsbt(
-            [], [{bitcoind.supply_wallet.getnewaddress(): 1}], block_height - 1
+            [], [{bitcoind.supply_wallet.getnewaddress(): 0.5}], block_height - 1
         )["psbt"],
         violation="rewound"
     )
@@ -424,7 +441,7 @@ def test_velocity(velocity_mi, setup_sssp, bitcoind, settings_set, pick_menu_ite
     policy_sign(
         wo,
         wo.walletcreatefundedpsbt(
-            [], [{bitcoind.supply_wallet.getnewaddress(): 1}], 0
+            [], [{bitcoind.supply_wallet.getnewaddress(): 0.5}], 0
         )["psbt"],
         violation="no nLockTime"
     )
@@ -432,7 +449,7 @@ def test_velocity(velocity_mi, setup_sssp, bitcoind, settings_set, pick_menu_ite
     policy_sign(
         wo,
         wo.walletcreatefundedpsbt(
-            [], [{bitcoind.supply_wallet.getnewaddress(): 1}], 500000000
+            [], [{bitcoind.supply_wallet.getnewaddress(): 0.5}], 500000000
         )["psbt"],
         violation="nLockTime not height"
     )
