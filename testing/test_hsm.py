@@ -558,6 +558,36 @@ def test_unregistered_wallet(pms, clear_ms, settings_set, settings_remove, reque
     attempt_psbt(psbt, remote_error="MS enroll not allowed in HSM mode")
 
 
+def test_hsm_fee_counts_toward_spending_limits(dev, start_hsm, change_hsm, attempt_psbt,
+                                               fake_txn):
+    psbt = fake_txn(1, 1, segwit_in=True, outvals=[95_000_000], change_outputs=[0],
+                    input_amount=100_000_000)
+    start_hsm(DICT(warnings_ok=True, rules=[dict(max_amount=100_000)]))
+    attempt_psbt(psbt, 'amount exceeded')
+
+    change_hsm(DICT(period=60, warnings_ok=True, rules=[dict(per_period=100_000)]))
+    attempt_psbt(psbt, 'would exceed period spending')
+
+    # Unknown fee (missing foreign UTXO) must fail closed for amount/velocity rules,
+    # while still allowing rules that do not enforce spend limits.
+    def drop_foreign_utxo(po):
+        inp = po.inputs[1]
+        pk = next(iter(inp.bip32_paths))
+        inp.bip32_paths[pk] = b'what' + inp.bip32_paths[pk][4:]
+        inp.utxo = None
+        inp.witness_utxo = None
+
+    unknown_fee = fake_txn(2, 1, segwit_in=True, outvals=[95_000_000], change_outputs=[0],
+                           psbt_hacker=drop_foreign_utxo)
+    change_hsm(DICT(warnings_ok=True, rules=[dict(max_amount=100_000_000)]))
+    attempt_psbt(unknown_fee, 'cannot determine total spend without known fee')
+
+    change_hsm(DICT(period=60, warnings_ok=True, rules=[dict(per_period=100_000_000)]))
+    attempt_psbt(unknown_fee, 'cannot determine total spend without known fee')
+
+    change_hsm(DICT(warnings_ok=True, rules=[dict()]))
+    attempt_psbt(unknown_fee)
+
 def test_named_wallets(dev, start_hsm, tweak_rule, hsm_status, import_ms_wallet,
                        attempt_psbt, fake_txn, fake_ms_txn, amount=5E6, incl_xpubs=False):
     wname = 'Myself-4'
@@ -1689,7 +1719,7 @@ def test_op_return_output_bitcoind(op_return_data, start_hsm, attempt_psbt, bitc
     dest_address = cc.getnewaddress()
     bitcoind.supply_wallet.generatetoaddress(101, dest_address)
     psbt = cc.walletcreatefundedpsbt([], [{dest_address: 1.0}, {"data": op_return_data.hex()}], 0, {"fee_rate": 20})["psbt"]
-    policy = DICT(rules=[dict(max_amount=10)])
+    policy = DICT(rules=[dict(max_amount=100_000)])
     start_hsm(policy)
     attempt_psbt(base64.b64decode(psbt))
     policy = DICT(rules=[dict(whitelist=['131CnJGaDyPaJsb5P4NHFxcRi29zo3ZXw'])])
