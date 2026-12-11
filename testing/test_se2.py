@@ -880,6 +880,61 @@ def test_se2_trick_backups(goto_trick_menu, clear_all_tricks, repl, unit_test,
     assert vals == vals2
     assert trimmed == tr2
 
+def test_backup_duress_isolation(clear_all_tricks, new_trick_pin, new_pin_confirmed,
+                                 pick_menu_item, press_select, repl):
+    clear_all_tricks()
+    new_trick_pin('11-55', 'Duress Wallet', None)
+    pick_menu_item('BIP-85 Wallet #1')
+    press_select()
+    new_pin_confirmed('11-55', 'BIP-85 Wallet #1', None, None)
+
+    bk = repl.exec('import backups; RV.write(backups.render_backup_contents())', raw=1)
+    assert 'duress_1001_words' in bk
+
+    try:
+        repl.exec('from stash import SecretStash; '
+                  'pa.tmp_secret(SecretStash.encode(master_secret=bytes(range(32))))')
+        bk_tmp = repl.exec('import backups; RV.write(backups.render_backup_contents())', raw=1)
+        assert 'duress_1001_words' not in bk_tmp
+
+        # Even if a former-master temporary seed still has a stale 'tp' entry in its
+        # nvstore, backup_duress_wallets() must not query the active master's SE2.
+        repl.exec("settings.set('tp', {'11-55': [0, 0x1000, 1001]})")
+        bk_tmp_stale = repl.exec('import backups; RV.write(backups.render_backup_contents())', raw=1)
+        assert 'Traceback' not in bk_tmp_stale
+        assert 'duress_1001_words' not in bk_tmp_stale
+    finally:
+        repl.exec('if pa.tmp_value: pa.new_main_secret(blank=True)')
+        clear_all_tricks()
+
+def test_tp_settings_cleanup_and_copy(clear_all_tricks, new_trick_pin, new_pin_confirmed,
+                                      pick_menu_item, press_select, goto_trick_menu,
+                                      settings_get, repl):
+    clear_all_tricks()
+    new_trick_pin('11-55', 'Duress Wallet', None)
+    pick_menu_item('BIP-85 Wallet #1')
+    press_select()
+    new_pin_confirmed('11-55', 'BIP-85 Wallet #1', None, None)
+
+    assert '11-55' in settings_get('tp')
+
+    # get_all() must return a copy so caller mutations cannot corrupt settings.current['tp']
+    repl.exec("from trick_pins import tp; d = tp.get_all(); d['99-99'] = (9, 0, 0)")
+    assert '99-99' not in settings_get('tp')
+
+    # Hiding/deleting the last Trick PIN must remove 'tp' from settings (not leave {})
+    # so NonDefaultMenuItem('Trick PINs', 'tp') clears its checkmark.
+    goto_trick_menu()
+    pick_menu_item('↳11-55')
+    pick_menu_item('Hide Trick')
+    press_select()
+    time.sleep(.1)
+
+    assert settings_get('tp') is None
+    assert repl.eval("'tp' in settings.current") is False
+
+    clear_all_tricks()
+
 def build_duress_wallets(request, seed_vault=False):
     # Call a bunch of stuff in this file to build out all 4 possible
     # duress wallets, and save them each into Seed Vault.
