@@ -228,29 +228,29 @@ class SensitiveValues:
     _cache_used = None
 
     def __init__(self, secret=None, bip39pw='', bypass_tmp=False, enforce_delta=False):
+        from pincodes import pa
+
         self.spots = []
 
         self._bip39pw = bip39pw
+        # Delta Mode is a property of the login session, so preserve and enforce it
+        # even when secret= is provided explicitly (e.g. CCC key C signing).
+        self.deltamode = pa.is_deltamode()
+        if self.deltamode and enforce_delta:
+            # wipe self before fetching secret
+            import callgate
+            callgate.fast_wipe()
 
         if secret is not None:
             # sometimes we already know the secret
             self.secret = secret
-            self.deltamode = False
 
             self.mode, self.raw, self.node = SecretStash.decode(self.secret, self._bip39pw)
         else:
             # More typical: fetch the secret from bootloader and SE
             # - but that's real slow, so avoid if possible
-            from pincodes import pa
-
             if not pa.has_secrets():
                 raise ZeroSecretException
-
-            self.deltamode = pa.is_deltamode()
-            if self.deltamode and enforce_delta:
-                # wipe self before fetching secret
-                import callgate
-                callgate.fast_wipe()
 
             if self._cache_secret and not bypass_tmp:
                 # they are using new BIP39 passphrase but we already have raw secret
