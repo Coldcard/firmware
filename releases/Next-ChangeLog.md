@@ -7,6 +7,9 @@ your addition and anything else already in this file.**
 
 # Shared Improvements - Both Mk and Q
 
+- Bugfix: Delta Mode now also corrupts CCC key C signatures, preventing valid
+  co-signatures from being produced after a Delta Mode login. Thanks to Algero.
+
 - Bugfix: WIF Store message signatures are now silently invalidated under a Delta PIN.
 - Bugfix: Do not treat P2SH-P2WSH outputs as bare P2SH multisig change when
   the redeem script is missing.
