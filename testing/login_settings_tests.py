@@ -9,6 +9,7 @@
 #   python run_sim_tests --q1 --login -k countdown --pdb
 #
 import pytest, time, pdb
+from charcodes import KEY_QR
 from core_fixtures import _pick_menu_item, _cap_menu, _cap_story, _cap_screen
 from core_fixtures import _need_keypress, _enter_complex, _press_select, _press_cancel
 from ckcc_protocol.client import ColdcardDevice
@@ -698,6 +699,61 @@ def test_sssp_bypass_pin(request, word_check, randomize):
 
     sim.stop()
     device.close()
+
+
+def test_sssp_word_challenge_no_qr(request):
+    is_Q = request.config.getoption('--Q')
+    if not is_Q:
+        pytest.skip("Q only")
+
+    main_pin = "22-22"
+    bypass_pin = "111-111"
+    clean_sim_data()
+    sim = ColdcardSimulator(args=["--q1"])
+    sim.start(start_wait=6)
+    device = ColdcardDevice(is_simulator=True)
+
+    _pick_menu_item(device, is_Q, "Advanced/Tools")
+    _pick_menu_item(device, is_Q, "Spending Policy")
+    _pick_menu_item(device, is_Q, "Single-Signer")
+    _press_select(device, is_Q)
+    _login(device, is_Q, bypass_pin)
+    _login(device, is_Q, bypass_pin)
+    _pick_menu_item(device, is_Q, "Word Check")
+    _press_select(device, is_Q)
+    time.sleep(2)
+    sim.stop()
+    device.close()
+
+    sim = ColdcardSimulator(args=["--q1", "--pin", main_pin, "--early-usb"])
+    sim.start(start_wait=6)
+    device = ColdcardDevice(is_simulator=True)
+    try:
+        time.sleep(.1)
+        _login(device, is_Q, bypass_pin)
+        time.sleep(.1)
+        assert "Spending Policy Unlock" in _cap_story(device)[1]
+        _press_select(device, is_Q)
+        time.sleep(.1)
+        _login(device, is_Q, main_pin)
+        time.sleep(.1)
+        assert "First and Last Seed Word" in _cap_screen(device)
+
+        # Pressing QR key must not open scanner during the 2-word challenge
+        _need_keypress(device, KEY_QR)
+        time.sleep(.3)
+        scr = _cap_screen(device)
+        assert "First and Last Seed Word" in scr
+        assert "Scan seed" not in scr
+
+        # Correct first & last seed words still unlock normally
+        _enter_complex(device, is_Q, "wif")
+        _enter_complex(device, is_Q, "clar")
+        time.sleep(.2)
+        assert "Settings" in _cap_menu(device)
+    finally:
+        sim.stop()
+        device.close()
 
 
 def test_sssp_bypass_pin_alone_no_login(request):
