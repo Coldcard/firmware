@@ -224,6 +224,14 @@ class BBQrState:
                 dis.draw_bbqr_progress(hdr, self.parts, corrupt=True)
                 return True
 
+            if not raw:
+                # Reject empty parts before caching a final part as a runt or
+                # marking its index as seen.
+                self.reset()
+                self.storage.reset()
+                dis.draw_bbqr_progress(hdr, self.parts, corrupt=True)
+                return True
+
             if hdr.which and (hdr.which == hdr.num_parts-1) and not self.parts:
                 # Problem: this is a runt and we saw it first, we have no idea
                 # where to put it; store as tmp for now.
@@ -241,9 +249,9 @@ class BBQrState:
                     # A successfully decoded QR can still violate BBQr's part-size
                     # rules. Discard the series and keep scanning, just as for a
                     # corrupt body, instead of escaping into the caller's UX task.
-                    dis.draw_bbqr_progress(hdr, self.parts, corrupt=True)
                     self.reset()
                     self.storage.reset()
+                    dis.draw_bbqr_progress(hdr, self.parts, corrupt=True)
                     return True
 
                 self.parts.add(hdr.which)
@@ -254,9 +262,9 @@ class BBQrState:
             try:
                 self.storage.save_packet(self.blksize, hdr, wh, raw)
             except BBQrInvalidPart:
-                dis.draw_bbqr_progress(hdr, self.parts, corrupt=True)
                 self.reset()
                 self.storage.reset()
+                dis.draw_bbqr_progress(hdr, self.parts, corrupt=True)
                 return True
             self.runt = None
 
@@ -282,7 +290,7 @@ class BBQrStorage:
     def save_packet(self, blksize, hdr, which, data):
         # Record bytes (after deserialization, Base32/Hex decoding)
         # - might be zlib compressed still, but certainly binary
-        if not blksize:
+        if not blksize or not data:
             raise BBQrInvalidPart("Empty BBQr part")
 
         if self.hdr:
