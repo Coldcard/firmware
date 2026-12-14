@@ -731,6 +731,37 @@ def test_teleport_file_psbt_uses_loaded_file(make_myself_wallet, clear_ms, fake_
     press_cancel()
 
 
+def test_teleport_file_already_signed_by_us(clear_ms, fake_ms_txn, try_sign, cap_menu,
+                                            pick_menu_item, need_keypress, goto_home,
+                                            open_microsd, import_ms_wallet, press_cancel):
+    clear_ms()
+    M, N = 2, 3
+    keys = import_ms_wallet(M, N, name='ms-part', unique=13, accept=True,
+                            descriptor=False, bip67=True)
+    psbt = fake_ms_txn(1, 1, M, keys)
+    _, signed = try_sign(psbt)
+
+    fname = 'ms-part.psbt'
+    open_microsd(fname, 'wb').write(signed)
+
+    goto_home()
+    pick_menu_item('Advanced/Tools')
+    pick_menu_item('File Management')
+    pick_menu_item('Teleport Multisig PSBT')
+    need_keypress('1')
+    try:
+        pick_menu_item(fname)
+    except KeyError:
+        pass
+
+    # Already signed by us: should reach the co-signer picker listing all N signers
+    # (with YOU already checked, not a "PSBT Load Failed" error).
+    m = cap_menu()
+    assert len(m) == N
+    assert any('YOU' in i for i in m)
+    press_cancel()
+
+
 @pytest.mark.manual
 def test_teleport_real_ms(dev, fake_ms_txn):
     #

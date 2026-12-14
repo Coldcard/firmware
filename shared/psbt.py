@@ -706,7 +706,7 @@ class psbtInputProxy(psbtProxy):
             # - assuming PSBT creator doesn't give us extra data not required
             # - seems harmless if they fool us into thinking already signed; we do nothing
             # - could also look at pubkey needed vs. sig provided
-            # - structure of MofN is considered in determine_my_signing_key where fully_signed is updated
+            # - analyze_input also checks the threshold for multisig
             self.fully_signed = (len(self.part_sigs) >= len(self.subpaths))
         else:
             # No signatures at all yet for this input (typical non multisig)
@@ -858,6 +858,10 @@ class psbtInputProxy(psbtProxy):
                 addr_or_pubkey = redeem_script[2:22]
             else:
                 self.is_multisig = True
+                if self.part_sigs and len(redeem_script) >= 37 and redeem_script[-1] == OP_CHECKMULTISIG:
+                    M, N = disassemble_multisig_mn(redeem_script)
+                    if 1 <= M <= N <= MAX_SIGNERS and len(redeem_script) == 3 + 34 * N and len(self.part_sigs) >= M:
+                        self.fully_signed = True
 
             if self.witness_script and not self.is_segwit and self.is_multisig:
                 # bugfix
@@ -947,6 +951,12 @@ class psbtInputProxy(psbtProxy):
                 raise FatalPSBTIssue("Missing redeem/witness script for input #%d" % my_idx)
             raise FatalPSBTIssue('Missing/bad redeem script for input #%d' % my_idx)
 
+        if self.is_multisig and psbt.active_singlesig:
+            return
+
+        if not self.is_multisig and psbt.active_multisig:
+            return
+
         # the subscript that legacy sighashing signs over
         self.scriptSig = self.redeem_or_witness_script() if self.is_p2sh else utxo.scriptPubKey
 
@@ -963,6 +973,11 @@ class psbtInputProxy(psbtProxy):
 
                 elif pubkey in psbt.wif_store:
                     which_key.add(pubkey)
+
+            # Skip inputs we already signed so they don't select active_multisig;
+            # allow_already_signed keeps file teleport (kt_send_file_psbt) working.
+            if not which_key and not psbt.allow_already_signed:
+                return
 
         elif self.addr_fmt == AF_P2WPKH_P2SH:
             assert len(subpaths) == 1, "p2sh-p2wpkh needs one key"
@@ -1004,11 +1019,6 @@ class psbtInputProxy(psbtProxy):
             except AssertionError:
                 raise FatalPSBTIssue('Input #%d: not a multisig script' % my_idx)
 
-            if len(self.part_sigs) >= M:
-                # enough signatures already: validate after signing inputs select the wallet
-                self.fully_signed = True
-                return
-
             self.validate_multisig_script(my_idx, psbt, utxo, subpaths, M, N)
 
         if not which_key and DEBUG:
@@ -1043,6 +1053,9 @@ class psbtInputProxy(psbtProxy):
                 self.scriptCode = ser_string(self.get(self.witness_script))
 
         self.required_key = which_key
+        if which_key and not self.is_multisig:
+            psbt.active_singlesig = True
+
         self.script_validated = True
 
         # Could probably free self.subpaths and self.redeem_script now, but only if we didn't
@@ -1180,9 +1193,10 @@ class psbtObject(psbtProxy):
         self.hashSequence = None
         self.hashOutputs = None
 
-        # this points to a MS wallet, during operation
-        # - we are only supporting a single multisig wallet during signing
+        # Only one wallet type may provide signatures during a transaction.
         self.active_multisig = None
+        self.active_singlesig = False
+        self.allow_already_signed = False
 
         self.warnings = []
         # not a warning just more info about tx
@@ -1405,19 +1419,19 @@ class psbtObject(psbtProxy):
         # first one it finds.
         #
         for i in self.inputs:
-            # definitely not our if no subpaths
-            if not i.subpaths: continue
+            if not i.num_our_keys or i.fully_signed: continue
             ks = i.witness_script or i.redeem_script
             if not ks: continue
 
             rs = i.get(ks)
-            if rs[-1] != OP_CHECKMULTISIG: continue
+            if len(rs) < 37 or rs[-1] != OP_CHECKMULTISIG: continue
 
             M, N = disassemble_multisig_mn(rs)
             # does not match PSBT_XPUBS length
-            if N != len(self.xpubs): continue
+            if N != len(self.xpubs) or len(rs) != 3 + 34 * N: continue
 
-            assert 1 <= M <= N <= MAX_SIGNERS
+            if not (1 <= M <= N <= MAX_SIGNERS): continue
+            if len(i.part_sigs) >= M: continue
 
             # guess address format also - based on scripts provided by PSBT provider
             af = i.guess_multisig_addr_fmt()
@@ -1442,33 +1456,24 @@ class psbtObject(psbtProxy):
             if h[0] == self.my_xfp:
                 has_mine += 1
 
+        af, M, N = self.guess_M_of_N()
+        if not N:
+            # Global XPUBs alone must not select a multisig wallet for singlesig.
+            return
+
         if not has_mine:
             raise FatalPSBTIssue('My XFP not involved')
 
+        assert N == len(xfp_paths)
+
         candidates = MultisigWallet.find_candidates(xfp_paths)
-
-        if len(candidates) == 1:
-            # exact match (by xfp+deriv set) .. normal case
-            self.active_multisig = candidates[0]
-        else:
-            # don't want to guess M if not needed, but we need it
-            af, M, N = self.guess_M_of_N()
-
-            if not N:
-                # not multisig, but we can still verify:
-                # - XFP should be one of ours (checked above).
-                # - too slow to re-derive it here, so nothing more to validate at this point
-                return
-
-            assert N == len(xfp_paths)
-
-            for c in candidates:
-                if c.M == M and c.N == N:
-                    self.active_multisig = c
-                    break
-            # if not active_multisig set in this loop
-            # appropriate candidate was not found
-            # --> continue to import from psbt prompt
+        for c in candidates:
+            if c.M == M and c.N == N:
+                self.active_multisig = c
+                break
+        # if not active_multisig set in this loop
+        # appropriate candidate was not found
+        # --> continue to import from psbt prompt
 
         del candidates
 
