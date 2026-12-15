@@ -881,6 +881,8 @@ class MultisigWallet(WalletABC):
                     chk_node = sv.derive_path(deriv)
                     assert node.pubkey() == chk_node.pubkey(), \
                                 "[%s/%s] wrong pubkey" % (xfp2str(xfp), deriv[2:])
+                    assert node.chain_code() == chk_node.chain_code(), \
+                                "[%s/%s] wrong chain code" % (xfp2str(xfp), deriv[2:])
 
         # serialize xpub w/ BIP-32 standard now.
         # - this has effect of stripping SLIP-132 confusion away

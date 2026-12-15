@@ -7,6 +7,10 @@ your addition and anything else already in this file.**
 
 # Shared Improvements - Both Mk and Q
 
+- Bugfix: Verify the BIP-32 chain code (in addition to the public key) for this
+  device's own xpub during multisig wallet enrollment, preventing forged
+  chain-code substitution. Thanks to Endrik Andriansyah for reporting this.
+
 - Bugfix: WIF Store message signatures are now silently invalidated under a Delta PIN.
 - Bugfix: Do not treat P2SH-P2WSH outputs as bare P2SH multisig change when
   the redeem script is missing.
