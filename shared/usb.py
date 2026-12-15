@@ -760,7 +760,7 @@ class USBHandler:
                 from users import Users
                 auth_mode, ul, sl = unpack_from('<BBB', args)
                 assert len(args) == (3 + ul + sl), 'badlen'
-                assert ul and sl, "badlen"
+                assert ul, "badlen"
                 username = bytes(args[3:3+ul]).decode('ascii')
                 secret = bytes(args[3+ul:3+ul+sl])
 
