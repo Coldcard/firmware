@@ -1894,4 +1894,30 @@ def test_hsm_rejects_psbt_sha_mismatch(dev, quick_start_hsm, fake_txn, sim_exec)
         wait_til_signed(dev)
     assert 'PSBT checksum mismatch' in str(e.value)
 
+def test_hotp_counter_zero_not_reusable(dev, start_hsm, fake_txn, attempt_psbt, sim_exec):
+    from base64 import b32decode
+    secret_b32 = TEST_USERS['hotp'][1]
+    dev.send_recv(CCProtocolPacker.delete_user(b'hotp0'))
+    dev.send_recv(CCProtocolPacker.create_user(b'hotp0', USER_AUTH_HOTP, b32decode(secret_b32)))
+
+    try:
+        start_hsm(DICT(rules=[dict(users=['hotp0'])]))
+        psbt = fake_txn(1, 1, dev.master_xpub)
+
+        # First use of counter 0 succeeds
+        code0 = b'%06d' % get_hotp(secret_b32, 0)
+        dev.send_recv(CCProtocolPacker.user_auth(b'hotp0', code0, totp_time=0))
+        attempt_psbt(psbt)
+
+        # Replaying counter 0 must be rejected
+        dev.send_recv(CCProtocolPacker.user_auth(b'hotp0', code0, totp_time=0))
+        attempt_psbt(psbt, "User 'hotp0' gave wrong auth value: mismatch")
+
+        # Advancing to counter 1 succeeds
+        code1 = b'%06d' % get_hotp(secret_b32, 1)
+        dev.send_recv(CCProtocolPacker.user_auth(b'hotp0', code1, totp_time=0))
+        attempt_psbt(psbt)
+    finally:
+        sim_exec("from users import Users; Users.delete('hotp0')")
+
 # EOF
