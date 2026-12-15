@@ -196,8 +196,8 @@ class ApprovalRule:
             return u
 
         self.index = idx+1
-        self.per_period = pop_int(j, 'per_period', 0, MAX_SATS)
-        self.max_amount = pop_int(j, 'max_amount', 0, MAX_SATS)
+        self.per_period = pop_int(j, 'per_period', 1, MAX_SATS)
+        self.max_amount = pop_int(j, 'max_amount', 1, MAX_SATS)
         self.users = pop_list(j, 'users', check_user)
         self.whitelist = pop_list(j, 'whitelist', cleanup_payment_address)
         self.whitelist_opts = pop_dict(j, 'whitelist_opts', False, WhitelistOpts)

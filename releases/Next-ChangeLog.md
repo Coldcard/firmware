@@ -8,6 +8,7 @@ your addition and anything else already in this file.**
 # Shared Improvements - Both Mk and Q
 
 - Bugfix: Include miner fees in HSM, CCC, and Single Signer Spending Policy limits. Thanks to [@tcp-raw](https://github.com/tcp-raw).
+- Bugfix: Reject `max_amount: 0` and `per_period: 0` in HSM policies instead of silently dropping them on save. Thanks to [MrHodl](https://github.com/MrHodlX) for the report.
 
 - Bugfix: WIF Store message signatures are now silently invalidated under a Delta PIN.
 - Bugfix: Do not treat P2SH-P2WSH outputs as bare P2SH multisig change when

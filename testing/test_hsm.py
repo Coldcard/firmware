@@ -1924,4 +1924,14 @@ def test_hsm_rejects_psbt_sha_mismatch(dev, quick_start_hsm, fake_txn, sim_exec)
         wait_til_signed(dev)
     assert 'PSBT checksum mismatch' in str(e.value)
 
+@pytest.mark.parametrize('rule', [dict(max_amount=0), dict(per_period=0)])
+def test_zero_limits_rejected(dev, hsm_reset, rule):
+    hsm_reset()
+    policy = DICT(period=60, rules=[rule])
+    data = json.dumps(policy).encode('ascii')
+    ll, sha = dev.upload_file(data)
+    with pytest.raises(CCProtoError) as ee:
+        dev.send_recv(CCProtocolPacker.hsm_start(ll, sha))
+    assert 'must be in range: [1..' in str(ee.value)
+
 # EOF
