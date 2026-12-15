@@ -116,6 +116,9 @@ class WIFStoreMenu(MenuSystem):
 
     @classmethod
     async def make(cls, *a):
+        from seed import not_hobbled_mode
+        assert not_hobbled_mode()
+
         if not settings.get("wifs", None):
             intro = ("Individual private keys, encoded as WIF (Wallet Import Format) keys"
                      " can be imported and used for signing. Any PSBT that uses a WIF stored here"

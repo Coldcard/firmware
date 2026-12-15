@@ -7,6 +7,10 @@ your addition and anything else already in this file.**
 
 # Shared Improvements - Both Mk and Q
 
+- Bugfix: Remove WIF Store from Hobbled Mode so imported WIF private keys cannot
+  be viewed or exported while a Spending Policy is active. Thanks to Rob Ham
+  ([@Rob1Ham](https://github.com/Rob1Ham)) for reporting this.
+
 - Bugfix: WIF Store message signatures are now silently invalidated under a Delta PIN.
 - Bugfix: Do not treat P2SH-P2WSH outputs as bare P2SH multisig change when
   the redeem script is missing.
