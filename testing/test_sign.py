@@ -2060,7 +2060,7 @@ def test_p2sh_p2wpkh_multiple_bip32_paths_rejected(fake_txn, start_sign, cap_sto
     start_sign(po.as_bytes(), finalize=True)
     title, story = cap_story()
     assert title == "Failure"
-    assert "p2sh-p2wpkh needs one key" in story
+    assert "Single-sig must have exactly one BIP-32 path" in story
 
 
 def test_incomplete_signing(dev, try_sign, fake_txn, cap_story):
@@ -5243,5 +5243,94 @@ def test_psram_write_counter_covers_txn_output_region(sim_exec, sim_eval):
     sim_exec("from glob import PSRAM; import version; PSRAM.write(version.MAX_TXN_LEN, bytes(100))")
     sim_exec("from glob import PSRAM; PSRAM.write(3 * 1024 * 1024, bytes(100))")
     assert int(sim_eval("__import__('glob').PSRAM.psram_write_count")) == start + 2
+
+
+@pytest.mark.parametrize('case', [
+    'extra_in_subpath', 'extra_out_subpath', 'extra_out_subpath_p2pk',
+    'mixed_lengths', 'mixed_prefix', 'clean',
+])
+def test_dangerous_change_input_paths(case, fake_txn, start_sign, cap_story, press_cancel):
+    from psbt import BasicPSBT
+    from bip32 import BIP32Node
+    from constants import simulator_fixed_xprv, simulator_fixed_xfp
+    from helpers import hash160
+    from struct import pack
+
+    H = 0x80000000
+    root = BIP32Node.from_hwif(simulator_fixed_xprv)
+    xfp = simulator_fixed_xfp
+
+    def make_p2wpkh_key(path):
+        node = root.subkey_for_path('/'.join(
+            f"{p & 0x7fffffff}h" if (p & H) else str(p) for p in path))
+        pk = node.sec()
+        spk = b'\x00\x14' + hash160(pk)
+        bpath = pack('<I' + 'I' * len(path), xfp, *path)
+        return pk, spk, bpath
+
+    n_ins = 2 if case in ('mixed_lengths', 'mixed_prefix') else 1
+    raw = fake_txn(n_ins, 2, segwit_in=True, outstyles=['p2wpkh'], change_outputs=[1])
+    p = BasicPSBT().parse(raw)
+
+    p_normal = [84 | H, 1 | H, 0 | H, 0, 5]
+    if case == 'mixed_lengths':
+        in_paths = [p_normal, [0, 0]]
+        chg_path = [84 | H, 1 | H, 0 | H, 123456, 789012]
+    elif case == 'mixed_prefix':
+        in_paths = [[0, 0, 0, 0, 5], p_normal]
+        chg_path = [0, 0, 0, 1, 5]
+    elif case == 'extra_in_subpath':
+        in_paths = [p_normal]
+        chg_path = [84 | H, 1 | H, 0 | H, 123456, 789012]
+    else:
+        in_paths = [p_normal]
+        chg_path = [84 | H, 1 | H, 0 | H, 1, 6]
+
+    for idx, ipath in enumerate(in_paths):
+        pk, spk, bpath = make_p2wpkh_key(ipath)
+        p.inputs[idx].bip32_paths = {pk: bpath}
+        utxo = CTxOut()
+        utxo.deserialize(BytesIO(p.inputs[idx].witness_utxo))
+        utxo.scriptPubKey = spk
+        p.inputs[idx].witness_utxo = utxo.serialize()
+
+    cpk, cspk, cbpath = make_p2wpkh_key(chg_path)
+    if case == 'extra_out_subpath_p2pk':
+        cspk = bytes([len(cpk)]) + cpk + b'\xac'
+    if p.is_v2():
+        p.outputs[1].script = cspk
+    else:
+        tx = CTransaction()
+        tx.deserialize(BytesIO(p.txn))
+        tx.vout[1].scriptPubKey = cspk
+        p.txn = tx.serialize()
+    p.outputs[1].bip32_paths = {cpk: cbpath}
+
+    bogus_pk = b'\x02' + b'\x11' * 32
+    if case == 'extra_in_subpath':
+        p.inputs[0].bip32_paths[bogus_pk] = pack('<II', xfp, 84 | H)
+    elif case in ('extra_out_subpath', 'extra_out_subpath_p2pk'):
+        p.outputs[1].bip32_paths[bogus_pk] = pack('<II', xfp, 84 | H)
+
+    start_sign(p.as_bytes())
+    for _ in range(50):
+        title, story = cap_story()
+        if title in ('OK TO SEND?', 'Failure', 'Change Fraud'):
+            break
+        time.sleep(0.1)
+
+    if case == 'extra_in_subpath':
+        assert title == 'Failure', (title, story)
+        assert 'Single-sig must have exactly one BIP-32 path' in story
+    elif case in ('extra_out_subpath', 'extra_out_subpath_p2pk'):
+        assert title == 'Change Fraud', (title, story)
+        assert 'Single-sig must have exactly one BIP-32 path' in story
+    else:
+        assert title == 'OK TO SEND?', (title, story)
+        if case == 'clean':
+            assert 'Troublesome Change Outs' not in story
+        else:
+            assert 'Troublesome Change Outs' in story
+    press_cancel()
 
 # EOF
