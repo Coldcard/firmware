@@ -520,12 +520,13 @@ def test_h_qrscan(en_okeys, set_hobble, scan_a_qr, need_keypress, press_cancel, 
             assert 'KT Blocked' in scr
 
 def test_h_seedxor(set_hobble, need_keypress, press_cancel, cap_screen,
-                   cap_story, press_select, pick_menu_item, settings_set):
+                   cap_story, press_select, pick_menu_item, settings_set, is_q1):
     # can start import via seed XOR, but cannot include master seed phrase
-    # as part of it.
+    # or Seed Vault entries as part of it.
 
     settings_set('seedvault', True)
-    settings_set('seeds', [])
+    xfp, enc = SEEDVAULT_TEST_DATA[2][0:2]
+    settings_set('seeds', [(xfp, '82'+enc, "Vault24", "meta-source")])
     set_hobble(True, {'okeys'})
 
     pick_menu_item("Advanced/Tools")
@@ -541,7 +542,24 @@ def test_h_seedxor(set_hobble, need_keypress, press_cancel, cap_screen,
     assert 'Since you have' in story
     assert "include this Coldcard's seed" not in story      # WEAK: fragile if UX changes
 
+    press_select()              # continue without device seed
+    time.sleep(0.1)
+
+    if is_q1:
+        scr = cap_screen()
+        assert 'Part A Words' in scr
+        assert 'Seed Vault is enabled' not in scr
+    else:
+        title, story = cap_story()
+        assert 'Seed Vault is enabled' not in story
+        assert 'A Word' in cap_screen()
+
     press_cancel()
+    time.sleep(0.1)
+    if is_q1:
+        title, story = cap_story()
+        if 'Stop' in story or 'Abandon' in story or 'Throw away' in story or 'Leave' in story:
+            press_select()
 
 
 def test_empty_notes_bug(set_hobble, goto_notes, cap_menu, pick_menu_item, is_q1):
