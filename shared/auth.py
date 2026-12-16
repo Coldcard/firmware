@@ -450,6 +450,12 @@ class ApproveTransaction(UserAuthorizedAction):
         if should_block and not could_ccc_sign:
             return await self.failure('Spending Policy violation.')
 
+        # Both policies reject transaction warnings. Add their 2FA notices after both checks.
+        if ccc_needs_2fa:
+            self.psbt.warnings.append(('CCC', 'Web 2FA required.'))
+        elif ss_needs_2fa and not could_ccc_sign:
+            self.psbt.warnings.append(('SSSP', 'Web 2FA required.'))
+
         # step 2: figure out what we are approving, so we can get sign-off
         # - outputs, amounts
         # - fee 
@@ -588,11 +594,16 @@ class ApproveTransaction(UserAuthorizedAction):
                 await CCCFeature.web2fa_challenge()
             except:
                 could_ccc_sign = False
-                ch2 = await ux_show_story("Will not add CCC signature. Proceed anyway?")
+                if should_block:
+                    return await self.failure('Spending Policy violation.')
+                msg = "Will not add CCC signature."
+                if ss_needs_2fa:
+                    msg += " SSSP Web 2FA required."
+                ch2 = await ux_show_story(msg + " Proceed anyway?")
                 if ch2 != 'y':
                     return await self.failure("2FA Failed")
 
-        elif ss_needs_2fa:
+        if ss_needs_2fa and not could_ccc_sign:
             # Need 2FA for single-sig case .. refuse to sign if it fails.
             try:
                 await SSSPFeature.web2fa_challenge()

@@ -114,7 +114,7 @@ def roundtrip_2fa():
         assert len(answer) == 6
 
         # send both request and answer at same time (we know it works that way)
-        resp = requests.post(url, data=dict(answer=answer))
+        resp = requests.post(url, data=dict(answer=answer), timeout=15)
 
         # server HTML will have this line in response for our use
         #   <!--TESTING CCC-AUTH:00000FFF -->
