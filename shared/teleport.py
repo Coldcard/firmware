@@ -777,6 +777,7 @@ async def kt_send_file_psbt(*a):
             # NOTE: psbtObject captures the file descriptor and uses it later
             psbt = psbtObject.read_psbt(fd)
 
+        psbt.allow_already_signed = True
         await psbt.validate()      # might do UX: accept multisig import
 
         dis.progress_sofar(2, 4)

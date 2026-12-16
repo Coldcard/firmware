@@ -1544,6 +1544,19 @@ def test_junk_p2sh_p2wsh_redeem_script_rejected(clear_ms, import_ms_wallet,
 
     assert "Missing/bad redeem script for input #0" in str(exc.value)
 
+def test_ms_sign_story_wallet_name(clear_ms, import_ms_wallet, fake_ms_txn, start_sign,
+                                   wait_for_story, end_sign):
+    clear_ms()
+    keys = import_ms_wallet(2, 2, name='Signing Wallet', accept=True)
+    psbt = fake_ms_txn(1, 2, 2, keys, outstyles=['p2wsh'], change_outputs=[1],
+                       incl_xpubs=True)
+
+    start_sign(psbt)
+    _, story = wait_for_story('OK TO SEND?', check_title=True)
+    assert 'Multisig Wallet:\n  Signing Wallet' in story
+    end_sign()
+
+
 def test_wrapped_change_requires_redeem_script(clear_ms, import_ms_wallet, fake_ms_txn,
                                                start_sign, cap_story, end_sign):
     clear_ms()
@@ -4946,6 +4959,101 @@ def test_presigned_other_wallet(all_signed, presigned_first, clear_ms, import_ms
     assert len(signed.inputs[1 - idx].part_sigs) == 2
 
 
+def test_wrapped_singlesig_before_multisig_xpubs(clear_ms, import_ms_wallet, fake_txn,
+                                                 fake_ms_txn, try_sign):
+    clear_ms()
+    keys = import_ms_wallet(2, 2, accept=True)
+    psbt = BasicPSBT().parse(fake_ms_txn(2, 1, 2, keys, incl_xpubs=True, psbt_v2=True))
+    # This key hash ends in the same bytes as OP_2 OP_CHECKMULTISIG.
+    node = BIP32Node.from_wallet_key(simulator_fixed_tpub).subkey_for_path('0/87706')
+    wrapped = BasicPSBT().parse(fake_txn(1, 1, node.hwif(), subpath=None,
+                                         segwit_in=True, wrapped=True, psbt_v2=True)).inputs[0]
+    assert wrapped.redeem_script.endswith(bytes.fromhex('52ae'))
+    wrapped.bip32_paths[node.sec()] = struct.pack('<III', simulator_fixed_xfp, 0, 87706)
+    psbt.inputs[0] = wrapped
+    _, signed = try_sign(psbt.as_bytes())
+    signed = BasicPSBT().parse(signed)
+    assert not signed.inputs[0].part_sigs
+    assert len(signed.inputs[1].part_sigs) == 1
+
+
+def test_multisig_missing_second_witness_script(clear_ms, import_ms_wallet, fake_ms_txn,
+                                                try_sign):
+    clear_ms()
+    keys = import_ms_wallet(2, 2, addr_fmt='p2wsh', accept=True)
+    psbt = BasicPSBT().parse(fake_ms_txn(2, 1, 2, keys, inp_af=AF_P2WSH, psbt_v2=True))
+    psbt.inputs[1].witness_script = None
+    with pytest.raises(CCProtoError, match='Missing redeem/witness script for input #1'):
+        try_sign(psbt.as_bytes())
+
+
+@pytest.mark.parametrize('incl_xpubs', [False, True])
+def test_mixed_already_signed_multisig(incl_xpubs, clear_ms, import_ms_wallet,
+                                       fake_ms_txn, fake_txn, try_sign,
+                                       start_sign, wait_for_story, end_sign):
+    clear_ms()
+    keys = import_ms_wallet(2, 2, accept=True)
+    ms = BasicPSBT().parse(fake_ms_txn(1, 1, 2, keys, incl_xpubs=incl_xpubs, psbt_v2=True))
+    mixed = BasicPSBT().parse(fake_txn(2, 1, segwit_in=True, psbt_v2=True))
+    mixed.inputs[0] = ms.inputs[0]
+    mixed.xpubs = ms.xpubs
+
+    _, signed = try_sign(mixed.as_bytes())
+    res = BasicPSBT().parse(signed)
+    assert len(res.inputs[0].part_sigs) == 1
+    assert not res.inputs[1].part_sigs
+
+    if incl_xpubs:
+        # Global XPUBs still select the incomplete multisig wallet, so Pass 2 rejects
+        # instead of doing a no-op approval or signing singlesig.
+        with pytest.raises(CCProtoError, match='None of the keys involved'):
+            try_sign(signed)
+    else:
+        # Without global XPUBs, our already-signed multisig input does not select the
+        # multisig wallet, so Pass 2 signs the remaining singlesig input.
+        start_sign(signed)
+        _, story = wait_for_story('OK TO SEND?', check_title=True)
+        assert 'Multisig Wallet:' not in story
+        res2 = BasicPSBT().parse(end_sign())
+        assert len(res2.inputs[0].part_sigs) == 1
+        assert len(res2.inputs[1].part_sigs) == 1
+
+    # Pure multisig already signed by us must not produce a no-op approval either.
+    _, ms_signed = try_sign(ms.as_bytes())
+    with pytest.raises(CCProtoError, match='None of the keys involved'):
+        try_sign(ms_signed)
+
+
+@pytest.mark.parametrize('presigned_first', [True, False])
+def test_singlesig_with_completed_multisig_warning(presigned_first, clear_ms, import_ms_wallet,
+                                                   fake_ms_txn, fake_txn, start_sign, end_sign,
+                                                   wait_for_story):
+    clear_ms()
+    keys = import_ms_wallet(2, 3, name='presigned', unique=1,
+                            addr_fmt='p2sh-p2wsh', accept=True)
+    presigned = BasicPSBT().parse(fake_ms_txn(1, 1, 2, keys,
+        inp_af=AF_P2WSH_P2SH, psbt_v2=True)).inputs[0]
+    our_xfp = struct.pack('<I', simulator_fixed_xfp)
+    presigned.part_sigs = {pk: b'\x30' + bytes(70)
+                           for pk, path in presigned.bip32_paths.items()
+                           if path[:4] != our_xfp}
+    assert len(presigned.part_sigs) == 2
+
+    psbt = BasicPSBT().parse(fake_txn(2, 1, segwit_in=True, psbt_v2=True))
+    idx = 0 if presigned_first else 1
+    presigned.my_index = idx
+    psbt.inputs[idx] = presigned
+
+    start_sign(psbt.as_bytes())
+    _, story = wait_for_story('OK TO SEND?', check_title=True)
+    assert 'Partly Signed Already' in story
+    assert 'Limited Signing' not in story
+    assert 'Multisig Wallet:' not in story
+    signed = BasicPSBT().parse(end_sign())
+    assert signed.inputs[idx] == presigned
+    assert len(signed.inputs[1 - idx].part_sigs) == 1
+
+
 @pytest.mark.parametrize('all_signed', [False, True])
 @pytest.mark.parametrize('multisig_payment', [False, True])
 def test_presigned_multisig_with_singlesig(all_signed, multisig_payment, clear_ms,
@@ -5051,6 +5159,42 @@ def test_multisig_missing_witness_script(signature_count, clear_ms, import_ms_wa
     assert len(signed.inputs[1].part_sigs) == 2
     with pytest.raises(CCProtoError, match='PSBT output failed'):
         try_sign(raw, finalize=True)
+
+
+@pytest.mark.parametrize('out_style', ['p2wpkh', 'p2pkh', 'p2wpkh-p2sh', 'p2pk'])
+def test_multisig_singlesig_output_not_change(out_style, clear_ms, import_ms_wallet,
+                                              fake_ms_txn, start_sign, end_sign,
+                                              wait_for_story):
+    clear_ms()
+    keys = import_ms_wallet(2, 3, name='ms-out-iso', addr_fmt='p2wsh', accept=True)
+    psbt = BasicPSBT().parse(fake_ms_txn(1, 1, 2, keys, inp_af=AF_P2WSH,
+                                         incl_xpubs=True, psbt_v2=True))
+
+    our_xfp, _, our_sk = next(k for k in keys if k[0] == simulator_fixed_xfp)
+    sub = our_sk.subkey_for_path('1/0')
+    pub = sub.sec()
+    out = psbt.outputs[0]
+    out.bip32_paths = {pub: struct.pack('<IIII', our_xfp, 45 | 0x80000000, 1, 0)}
+    out.redeem_script = None
+    out.witness_script = None
+    if out_style == 'p2wpkh':
+        out.script = bytes([0x00, 0x14]) + sub.hash160()
+    elif out_style == 'p2pkh':
+        out.script = bytes([0x76, 0xa9, 0x14]) + sub.hash160() + bytes([0x88, 0xac])
+    elif out_style == 'p2wpkh-p2sh':
+        rs = bytes([0x00, 0x14]) + sub.hash160()
+        out.redeem_script = rs
+        out.script = bytes([0xa9, 0x14]) + hash160(rs) + bytes([0x87])
+    elif out_style == 'p2pk':
+        out.script = bytes([len(pub)]) + pub + b'\xac'
+
+    start_sign(psbt.as_bytes())
+    _, story = wait_for_story('OK TO SEND?', check_title=True)
+    assert 'Consolidating' not in story
+    assert 'Multisig Wallet:\n  ms-out-iso' in story
+    assert ' - to address -' in story or ' - to script -' in story
+    signed = BasicPSBT().parse(end_sign())
+    assert len(signed.inputs[0].part_sigs) == 1
 
 
 # EOF
