@@ -169,7 +169,7 @@ class Descriptor:
         assert len(slash_split) > 1, invalid_subderiv_msg
         if all(["h" not in elem and "'" not in elem for elem in slash_split[1:]]):
             assert slash_split[-1] == "*", invalid_subderiv_msg
-            assert slash_split[-2] in ["0", "<0;1>", "<1;0>"], invalid_subderiv_msg
+            assert slash_split[-2] in ["0", "<0;1>"], invalid_subderiv_msg
             assert len(slash_split[1:]) == 2, invalid_subderiv_msg
             return slash_split[0]
         else:
