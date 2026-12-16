@@ -86,14 +86,18 @@ class SpendingPolicy(dict):
         if psbt.warnings:
             raise SpendPolicyViolation("has warnings")
 
-        # Magnitude: size limits for output side (non change)
+        # Magnitude: non-change outputs plus the miner fee
         magnitude = pol.get("mag", None)
-        if magnitude is not None:
+        if magnitude:
             if magnitude < 1000:
                 # it is a BTC, convert to sats
                 magnitude = magnitude * 100000000
 
-            outgoing = psbt.total_value_out - psbt.total_change_value
+            fee = 0 if psbt.por322 else psbt.calculate_fee()
+            if fee is None:
+                raise SpendPolicyViolation("unknown fee")
+
+            outgoing = (psbt.total_value_out - psbt.total_change_value) + fee
             if outgoing > magnitude:
                 raise SpendPolicyViolation("magnitude")
 

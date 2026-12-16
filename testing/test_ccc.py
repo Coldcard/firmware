@@ -700,7 +700,7 @@ def test_ccc_magnitude(mag_ok, mag, setup_ccc, ccc_ms_setup,
     bitcoind.supply_wallet.generatetoaddress(1, bitcoind.supply_wallet.getnewaddress())
     # create funded PSBT
     psbt_resp = bitcoind_wo.walletcreatefundedpsbt(
-        [], [{bitcoind.supply_wallet.getnewaddress(): to_send}], 0, {"fee_rate": 20}
+        [], [{bitcoind.supply_wallet.getnewaddress(): to_send}], 0, {"fee_rate": 20, "subtractFeeFromOutputs": [0]}
     )
     psbt = psbt_resp.get("psbt")
 
@@ -738,7 +738,7 @@ def test_ccc_whitelist(whitelist_ok, setup_ccc, ccc_ms_setup,
     bitcoind.supply_wallet.generatetoaddress(1, bitcoind.supply_wallet.getnewaddress())
     # create funded PSBT
     psbt_resp = bitcoind_wo.walletcreatefundedpsbt(
-        [], [{send_to: 1}], 0, {"fee_rate": 2}
+        [], [{send_to: 0.5}], 0, {"fee_rate": 2}
     )
     psbt = psbt_resp.get("psbt")
     policy_sign(bitcoind_wo, psbt, violation=None if whitelist_ok else "whitelist")
@@ -803,7 +803,7 @@ def test_ccc_velocity(velocity_mi, setup_ccc, ccc_ms_setup, bitcoind, settings_s
 
     blocks = int(velocity_mi.split()[0])
 
-    c_words = setup_ccc(vel=velocity_mi)
+    c_words = setup_ccc(mag=2, vel=velocity_mi)
     _, target_mi = ccc_ms_setup()
 
     assert settings_get("ccc")["pol"]["block_h"] == 0
@@ -993,7 +993,7 @@ def test_maxed_out(settings_set, setup_ccc, enter_enabled_ccc, ccc_ms_setup, sim
     bitcoind.supply_wallet.sendtoaddress(address=bitcoind_wo.getnewaddress(), amount=2)
     bitcoind.supply_wallet.generatetoaddress(1, bitcoind.supply_wallet.getnewaddress())
     init_block_height = bitcoind.supply_wallet.getblockchaininfo()["blocks"]  # block height
-    psbt_resp = bitcoind_wo.walletcreatefundedpsbt([], [{whitelist[4]: 1}],
+    psbt_resp = bitcoind_wo.walletcreatefundedpsbt([], [{whitelist[4]: 0.5}],
                                                    init_block_height)  # nLockTime set to current block height
     psbt = psbt_resp.get("psbt")
     part_psbt, _ = policy_sign(bitcoind_wo, psbt, violation="velocity")  # block_h=0 + velocity=4032 > nLocktime (around 104)
@@ -1244,7 +1244,7 @@ def test_multiple_multisig_wallets(settings_set, setup_ccc, enter_enabled_ccc, c
     assert settings_get("ccc")["pol"]["block_h"] == 0  # not updated - all above are failures
 
     # now good sign with wallet 0
-    psbt = w0.walletcreatefundedpsbt([], [{bitcoind.supply_wallet.getnewaddress(): 2}],
+    psbt = w0.walletcreatefundedpsbt([], [{bitcoind.supply_wallet.getnewaddress(): 1.5}],
                                      init_block_height)["psbt"]
     policy_sign(w, psbt)  # ok
 
@@ -1494,6 +1494,37 @@ def test_ccc_challenge_qr_bad_checksum_crash(setup_ccc, goto_ccc_menu, cap_story
     press_cancel()
 
 
+def test_ccc_fee_counts_toward_magnitude(settings_set, settings_remove, import_ms_wallet,
+                                         fake_ms_txn, try_sign, press_cancel,
+                                         clear_ms, get_last_violation):
+    clear_ms()
+    keys = import_ms_wallet(2, 2, accept=True)
+    c_xfp = keys[0][0]
+    c_secret = b'CSW is a fraud 0 - 0'
+    settings_remove('sssp')
+    try:
+        settings_set('ccc', {
+            'secret': (bytes([len(c_secret)]) + c_secret).hex(), 'c_xfp': c_xfp,
+            'pol': dict(mag=100_000, vel=0, addrs=[], web2fa=''),
+        })
+        psbt = fake_ms_txn(1, 1, 2, keys, outvals=[99_000_000], change_outputs=[0], psbt_v2=False)
+        _, signed = try_sign(psbt, accept=True)
+        assert len(BasicPSBT().parse(signed).inputs[0].part_sigs) == 1
+        assert get_last_violation() == 'magnitude'
+
+        press_cancel()
+        settings_set('ccc', {
+            'secret': (bytes([len(c_secret)]) + c_secret).hex(), 'c_xfp': c_xfp,
+            'pol': dict(mag=10_000_000, vel=0, addrs=[], web2fa=''),
+        })
+        _, signed = try_sign(psbt, accept=True)
+        result = BasicPSBT().parse(signed)
+        assert len(result.inputs[0].part_sigs) == 2
+    finally:
+        settings_remove('ccc')
+        clear_ms()
+
+
 def test_ccc_magnitude_cancel_preserves_value(setup_ccc, enter_enabled_ccc, settings_set,
                                               settings_get, pick_menu_item, cap_menu, goto_home,
                                               press_select, press_cancel, press_delete):
@@ -1544,7 +1575,7 @@ def test_ccc_whitelist_op_return(setup_ccc, ccc_ms_setup, bitcoind, settings_set
     op_return_data = b"Coldcard CCC OP_RETURN test"
     send_to = whitelist[0]
     psbt_resp = bitcoind_wo.walletcreatefundedpsbt(
-        [], [{send_to: 1}, {"data": op_return_data.hex()}], 0, {"fee_rate": 2}
+        [], [{send_to: 0.5}, {"data": op_return_data.hex()}], 0, {"fee_rate": 2}
     )
     psbt = psbt_resp.get("psbt")
 

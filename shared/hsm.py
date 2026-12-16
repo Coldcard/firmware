@@ -196,8 +196,8 @@ class ApprovalRule:
             return u
 
         self.index = idx+1
-        self.per_period = pop_int(j, 'per_period', 0, MAX_SATS)
-        self.max_amount = pop_int(j, 'max_amount', 0, MAX_SATS)
+        self.per_period = pop_int(j, 'per_period', 1, MAX_SATS)
+        self.max_amount = pop_int(j, 'max_amount', 1, MAX_SATS)
         self.users = pop_list(j, 'users', check_user)
         self.whitelist = pop_list(j, 'whitelist', cleanup_payment_address)
         self.whitelist_opts = pop_dict(j, 'whitelist_opts', False, WhitelistOpts)
@@ -318,6 +318,7 @@ class ApprovalRule:
                 assert self.wallet == '1', 'not multisig'
 
         if self.max_amount is not None:
+            assert total_out is not None, 'cannot determine total spend without known fee'
             assert total_out <= self.max_amount, 'amount exceeded'
 
         attest_mode = self.whitelist_opts and self.whitelist_opts.attest
@@ -370,6 +371,7 @@ class ApprovalRule:
 
         if self.per_period is not None:
             # check this txn would not exceed the velocity limit
+            assert total_out is not None, 'cannot determine total spend without known fee'
             assert self.spent_so_far + total_out <= self.per_period, 'would exceed period spending'
 
         # check the self-transfer percentage
@@ -938,12 +940,17 @@ class HSMPolicy:
                 if users:
                     log.info("These users gave correct auth codes: " + ', '.join(users))
 
-                # Totals (applies to foreign)
+                # Totals (applies to foreign outputs plus miner fee)
                 total_out = 0
                 for idx, txo in psbt.output_iter():
                     outp = psbt.outputs[idx]
                     if not outp.is_change:
                         total_out += txo.nValue
+                fee = psbt.calculate_fee()
+                if fee is None:
+                    total_out = None
+                else:
+                    total_out += fee
 
                 # Pick a rule to apply to this specific txn
                 reasons = []

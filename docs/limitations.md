@@ -221,3 +221,13 @@ We will summarize transaction outputs as "change" back into same wallet, however
 - Web2FA: any number of mobile devices can be enrolled, but all will have the same shared secret
 - any warning from the PSBT, such as huge fees, will cause the transaction to be rejected
 
+# HSM Mode
+
+- When `warnings_ok` is enabled, `max_amount` and `per_period` include the
+  PSBT's calculated miner fee. For inputs the device is not signing in this
+  pass (foreign or already-signed SegWit inputs supplied only via
+  `witness_utxo` without a cached amount), the supplied amount is not
+  verified against the outpoint, so understating it can undercount the
+  transaction-wide fee (and, for an uncached presigned wallet input, the
+  wallet's spend).
+
