@@ -86,9 +86,9 @@ class SpendingPolicy(dict):
         if psbt.warnings:
             raise SpendPolicyViolation("has warnings")
 
-        # Magnitude: size limits for output side (non change)
+        # Magnitude: if zero => no magnitude checks
         magnitude = pol.get("mag", None)
-        if magnitude is not None:
+        if magnitude:
             if magnitude < 1000:
                 # it is a BTC, convert to sats
                 magnitude = magnitude * 100000000
