@@ -106,6 +106,12 @@ class Users:
         return list(sorted(cls.get().keys()))
         
     @classmethod
+    def check_username(cls, username):
+        assert 1 < len(username) <= MAX_USERNAME_LEN, 'badlen'
+        assert username[0] != '_', 'reserved'
+        assert all(0x20 <= ord(c) < 0x7f and c not in "',\"" for c in username), 'badchars'
+
+    @classmethod
     def create(cls, username, auth_mode, secret):
         # create new user:
         # - username must be unique
@@ -118,9 +124,8 @@ class Users:
 
         assert auth_mode in {USER_AUTH_TOTP, USER_AUTH_HOTP, USER_AUTH_HMAC}
 
-        # validate username; 
-        assert 1 < len(username) <= MAX_USERNAME_LEN, 'badlen'
-        assert username[0] != '_', 'reserved'
+        # validate username;
+        cls.check_username(username)
 
         # We don't care if it exists, because then it's an update?
         # - but can safely let them reset the counter/totp level??

@@ -765,7 +765,7 @@ class HSMPolicy:
         # - but just capture data at this point, we can't use until PSBT arrives
         # - reject bogus users at this point?
         # - to avoid timing attacks, keep this linear
-        assert 1 < len(username) <= MAX_USERNAME_LEN, 'badlen'
+        Users.check_username(username)
         assert len(self.pending_auth)+1 <= MAX_NUMBER_USERS, 'toomany'
 
         self.pending_auth[username] = (token, totp_time)
