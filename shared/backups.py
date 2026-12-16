@@ -58,8 +58,8 @@ def render_backup_contents():
         # BTW: everything is really a duplicate of this value
         ADD('raw_secret', b2a_hex(sv.secret).rstrip(b'0'))
 
-        if version.has_608:
-            # save the so-called long-secret
+        if version.has_608 and not pa.tmp_value:
+            # save the so-called long-secret (not applicable to temporary seeds)
             ADD('long_secret', b2a_hex(pa.ls_fetch()))
 
         # Duress wallets (somewhat optional, since derived)
@@ -177,7 +177,7 @@ def restore_from_dict_ll(vals, raw):
 
     # NOTE: don't fail after this point... they can muddle thru w/ just right seed
     ls = extract_long_secret(vals)
-    if ls is not None:
+    if ls and any(ls):
         try:
             pa.ls_change(ls)
         except: pass # but keep going

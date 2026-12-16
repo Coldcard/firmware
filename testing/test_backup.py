@@ -1166,4 +1166,58 @@ def test_excessive_kdf_rounds(microsd_path, src_root_dir, verify_backup_file):
     with pytest.raises(AssertionError):
         verify_backup_file(fname)
 
+
+def test_backup_skips_tmp_and_zero_long_secret(
+    dev, repl, reset_seed_words, set_bip39_pw, backup_system, cap_story,
+    microsd_path, garbage_collector, unit_test, press_select, restore_backup_unpacked,
+):
+    reset_seed_words()
+    sentinel = bytes([0x42]) * 416
+    assert repl.eval("pa.ls_change(%r)" % sentinel) is None
+
+    # Main seed backup includes long_secret
+    backup_system(ct=True)
+    time.sleep(.1)
+    _, story = cap_story()
+    main_fn = story.split("\n\n")[1]
+    garbage_collector.append(microsd_path(main_fn))
+    press_select()
+    with open(microsd_path(main_fn), "rt") as f:
+        main_bk = f.read()
+    assert f'\nlong_secret = "{sentinel.hex()}"\n' in main_bk
+
+    # Temporary seed / passphrase backup omits long_secret
+    set_bip39_pw("coinkite", reset=False)
+    backup_system(ct=True, st="b39pass")
+    time.sleep(.1)
+    _, story = cap_story()
+    tmp_fn = story.split("\n\n")[1]
+    garbage_collector.append(microsd_path(tmp_fn))
+    press_select()
+    with open(microsd_path(tmp_fn), "rt") as f:
+        tmp_bk = f.read()
+    assert "\nlong_secret = " not in tmp_bk
+
+    def restore_plaintext(contents):
+        unit_test('devtest/clear_seed.py')
+        file_len, sha = dev.upload_file(contents.encode())
+        dev.send_recv(CCProtocolPacker.restore_backup(file_len, sha, False, True, False),
+                      timeout=None)
+        time.sleep(.2)
+        press_select()  # confirm restore as master seed
+        time.sleep(.2)
+        press_select()  # confirm master fingerprint
+        restore_backup_unpacked()
+
+    # Restoring a backup with all-zero long_secret must not overwrite SE1 long_secret
+    zero_bk = main_bk.replace(sentinel.hex(), "00" * 416)
+    restore_plaintext(zero_bk)
+    assert repl.eval("pa.ls_fetch()") == sentinel
+
+    # Restoring a backup with a non-zero long_secret still writes it
+    nonzero = bytes([0x55]) * 416
+    nonzero_bk = main_bk.replace(sentinel.hex(), nonzero.hex())
+    restore_plaintext(nonzero_bk)
+    assert repl.eval("pa.ls_fetch()") == nonzero
+
 # EOF
