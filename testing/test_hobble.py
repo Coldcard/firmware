@@ -111,7 +111,6 @@ def test_menu_contents(set_hobble, pick_menu_item, cap_menu, en_okeys, en_notes,
 
     if en_okeys:
         adv_expect.add('Temporary Seed')
-        adv_expect.add('WIF Store')
 
     m = cap_menu()
     assert set(m) == adv_expect, "Adv menu wrong"

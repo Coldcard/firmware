@@ -549,19 +549,7 @@ def test_hobbled_wif_store(en_okeys, set_hobble, settings_remove, import_wif_to_
     set_hobble(True, {'okeys'} if en_okeys else {})
     pick_menu_item("Advanced/Tools")
 
-    if en_okeys:
-        pick_menu_item("WIF Store")
-        time.sleep(.1)
-        menu = cap_menu()
-        # check it is read-only
-        assert "Import WIF" not in menu
-        assert "Clear All" not in menu
-        pick_menu_item(menu[0])
-        time.sleep(.1)
-        menu = cap_menu()
-        assert "Delete" not in menu
-    else:
-        assert "WIF Store" not in cap_menu()
+    assert "WIF Store" not in cap_menu()
 
 
 @pytest.mark.parametrize("way,af", [
