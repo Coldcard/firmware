@@ -75,6 +75,7 @@ if int(os.environ.get('DEBUG_BUILD', 0)):
     freeze_as_mpy('', [
 		'dev_helper.py',
         'h.py',
+        'pq_bench.py',
         'sim_display.py',
 		'usb_test_commands.py',
     ], opt=0)

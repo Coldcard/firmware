@@ -13,6 +13,7 @@ MICROPY_VFS_FAT = 1
 # see py/mpconfig.h which uses this var if set
 CFLAGS_EXTRA += -DMP_CONFIGFILE=\"boards/$(BOARD)/ckcc-port.h\"
 CFLAGS_EXTRA += -DCOLDCARD_DEBUG=$(DEBUG_BUILD)
+CFLAGS_EXTRA += -Wno-dangling-pointer -Wno-enum-int-mismatch -Wno-array-bounds
 
 # NgU and uQR libraries
 NGU_NEEDS_CIFRA  = 1

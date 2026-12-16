@@ -2,12 +2,12 @@
 //
 // AUTO-generated.
 //
-//   built: 2026-09-30
-// version: 1.5.3Q
+//   built: 2026-12-08
+// version: 9.9.9
 //
 #include <stdint.h>
 
 // this overrides ports/stm32/fatfs_port.c
 uint32_t get_fattime(void) {
-    return 0x5d3e08a0UL;
+    return 0x5d884920UL;
 }
