@@ -7,8 +7,9 @@ your addition and anything else already in this file.**
 
 # Shared Improvements - Both Mk and Q
 
-- Bugfix: Separate single-signature and multisig signing inputs and show the multisig
-  wallet name during approval.
+- Bugfix: Separate single-signature and multisig signing inputs, do not treat
+  single-signature outputs as multisig change, and show the multisig wallet name
+  during approval.
 
 - Bugfix: WIF Store message signatures are now silently invalidated under a Delta PIN.
 - Bugfix: Do not treat P2SH-P2WSH outputs as bare P2SH multisig change when

@@ -453,6 +453,10 @@ class psbtOutputProxy(psbtProxy):
             return af
 
         if len(self.subpaths) == 1:
+            if active_multisig:
+                # Single-sig output is not change for a multisig wallet
+                self.is_change = False
+                return af
             # p2pk, p2pkh, p2wpkh cases
             expect_pubkey, = self.subpaths.keys()
         else:

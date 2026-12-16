@@ -5161,4 +5161,40 @@ def test_multisig_missing_witness_script(signature_count, clear_ms, import_ms_wa
         try_sign(raw, finalize=True)
 
 
+@pytest.mark.parametrize('out_style', ['p2wpkh', 'p2pkh', 'p2wpkh-p2sh', 'p2pk'])
+def test_multisig_singlesig_output_not_change(out_style, clear_ms, import_ms_wallet,
+                                              fake_ms_txn, start_sign, end_sign,
+                                              wait_for_story):
+    clear_ms()
+    keys = import_ms_wallet(2, 3, name='ms-out-iso', addr_fmt='p2wsh', accept=True)
+    psbt = BasicPSBT().parse(fake_ms_txn(1, 1, 2, keys, inp_af=AF_P2WSH,
+                                         incl_xpubs=True, psbt_v2=True))
+
+    our_xfp, _, our_sk = next(k for k in keys if k[0] == simulator_fixed_xfp)
+    sub = our_sk.subkey_for_path('1/0')
+    pub = sub.sec()
+    out = psbt.outputs[0]
+    out.bip32_paths = {pub: struct.pack('<IIII', our_xfp, 45 | 0x80000000, 1, 0)}
+    out.redeem_script = None
+    out.witness_script = None
+    if out_style == 'p2wpkh':
+        out.script = bytes([0x00, 0x14]) + sub.hash160()
+    elif out_style == 'p2pkh':
+        out.script = bytes([0x76, 0xa9, 0x14]) + sub.hash160() + bytes([0x88, 0xac])
+    elif out_style == 'p2wpkh-p2sh':
+        rs = bytes([0x00, 0x14]) + sub.hash160()
+        out.redeem_script = rs
+        out.script = bytes([0xa9, 0x14]) + hash160(rs) + bytes([0x87])
+    elif out_style == 'p2pk':
+        out.script = bytes([len(pub)]) + pub + b'\xac'
+
+    start_sign(psbt.as_bytes())
+    _, story = wait_for_story('OK TO SEND?', check_title=True)
+    assert 'Consolidating' not in story
+    assert 'Multisig Wallet:\n  ms-out-iso' in story
+    assert ' - to address -' in story or ' - to script -' in story
+    signed = BasicPSBT().parse(end_sign())
+    assert len(signed.inputs[0].part_sigs) == 1
+
+
 # EOF

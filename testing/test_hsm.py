@@ -620,6 +620,26 @@ def test_named_wallets_mixed_inputs(dev, start_hsm, import_ms_wallet, fake_txn,
     mixed.inputs.reverse()
     attempt_psbt(mixed.as_bytes(), 'not multisig')
 
+
+def test_named_wallets_singlesig_output_not_change(dev, clear_ms, start_hsm, import_ms_wallet,
+                                                   fake_ms_txn, attempt_psbt):
+    clear_ms()
+    keys = import_ms_wallet(2, 2, name='MS-No-SS-Chg', accept=True)
+    start_hsm(DICT(rules=[dict(wallet='MS-No-SS-Chg', max_amount=100_000)]))
+
+    psbt = BasicPSBT().parse(fake_ms_txn(1, 1, 2, keys, incl_xpubs=True, psbt_v2=True))
+    my_xfp, = struct.unpack('<I', BIP32Node.from_wallet_key(dev.master_xpub).fingerprint())
+    our_xfp, _, our_sk = next(k for k in keys if k[0] == my_xfp)
+    sub = our_sk.subkey_for_path('1/0')
+    out = psbt.outputs[0]
+    out.bip32_paths = {sub.sec(): struct.pack('<IIII', our_xfp, 45 | 0x80000000, 1, 0)}
+    out.redeem_script = None
+    out.witness_script = None
+    out.script = bytes([0x00, 0x14]) + sub.hash160()
+
+    # Single-sig output to our own seed must count as an external spend, not multisig change.
+    attempt_psbt(psbt.as_bytes(), 'amount exceeded')
+
 @pytest.mark.parametrize('with_whitelist_opts', [ False, True])
 def test_whitelist_single(dev, start_hsm, tweak_rule, attempt_psbt, fake_txn, with_whitelist_opts, amount=5E6):
     junk = EXAMPLE_ADDRS[0]
