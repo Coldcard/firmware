@@ -5333,4 +5333,78 @@ def test_dangerous_change_input_paths(case, fake_txn, start_sign, cap_story, pre
             assert 'Troublesome Change Outs' in story
     press_cancel()
 
+
+@pytest.mark.parametrize('case', ['change_and_zero', 'consolidation_sighash'])
+def test_unknown_fee_runs_output_and_change_checks(case, fake_txn, start_sign, cap_story, press_cancel):
+    from psbt import BasicPSBT
+    from bip32 import BIP32Node
+    from constants import simulator_fixed_xprv, simulator_fixed_xfp
+    from helpers import hash160
+    from struct import pack
+
+    H = 0x80000000
+    root = BIP32Node.from_hwif(simulator_fixed_xprv)
+    xfp = simulator_fixed_xfp
+
+    def make_p2wpkh_key(path):
+        node = root.subkey_for_path('/'.join(
+            f"{p & 0x7fffffff}h" if (p & H) else str(p) for p in path))
+        pk = node.sec()
+        spk = b'\x00\x14' + hash160(pk)
+        bpath = pack('<I' + 'I' * len(path), xfp, *path)
+        return pk, spk, bpath
+
+    if case == 'change_and_zero':
+        raw = fake_txn(2, 2, segwit_in=True, outstyles=['p2wpkh'], change_outputs=[1],
+                       outvals=[0, 50_000_000])
+    else:
+        raw = fake_txn(2, 1, segwit_in=True, outstyles=['p2wpkh'], change_outputs=[0],
+                       sighashes=['ALL|ANYONECANPAY', 'ALL'])
+    p = BasicPSBT().parse(raw)
+
+    # Input 0 is ours; input 1 is foreign with no UTXO so calculate_fee() is None.
+    pk, spk, bpath = make_p2wpkh_key([84 | H, 1 | H, 0 | H, 0, 5])
+    p.inputs[0].bip32_paths = {pk: bpath}
+    utxo = CTxOut()
+    utxo.deserialize(BytesIO(p.inputs[0].witness_utxo))
+    utxo.scriptPubKey = spk
+    p.inputs[0].witness_utxo = utxo.serialize()
+
+    fpk, fpath = next(iter(p.inputs[1].bip32_paths.items()))
+    p.inputs[1].bip32_paths = {fpk: b'what' + fpath[4:]}
+    p.inputs[1].utxo = None
+    p.inputs[1].witness_utxo = None
+
+    if case == 'change_and_zero':
+        out_idx = 1
+        cpk, cspk, cbpath = make_p2wpkh_key([84 | H, 1 | H, 0 | H, 1, 999999])
+    else:
+        out_idx = 0
+        cpk, cspk, cbpath = make_p2wpkh_key([84 | H, 1 | H, 0 | H, 1, 6])
+    if p.is_v2():
+        p.outputs[out_idx].script = cspk
+    else:
+        tx = CTransaction()
+        tx.deserialize(BytesIO(p.txn))
+        tx.vout[out_idx].scriptPubKey = cspk
+        p.txn = tx.serialize()
+    p.outputs[out_idx].bip32_paths = {cpk: cbpath}
+
+    start_sign(p.as_bytes())
+    for _ in range(50):
+        title, story = cap_story()
+        if title in ('OK TO SEND?', 'Failure'):
+            break
+        time.sleep(0.1)
+
+    if case == 'change_and_zero':
+        assert title == 'OK TO SEND?', (title, story)
+        assert 'Unable to calculate fee' in story
+        assert 'Zero Value' in story
+        assert 'Troublesome Change Outs' in story
+    else:
+        assert title == 'Failure', (title, story)
+        assert 'Only sighash ALL is allowed for pure consolidation transactions.' in story
+    press_cancel()
+
 # EOF

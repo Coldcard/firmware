@@ -1796,24 +1796,23 @@ class psbtObject(psbtProxy):
             # Proof of Reserves - nothing more to check - txn is invalid anyways
             return
 
-        if the_fee is None:
-            return
-        if the_fee < 0:
-            raise FatalPSBTIssue("Outputs worth more than inputs!")
+        if the_fee is not None:
+            if the_fee < 0:
+                raise FatalPSBTIssue("Outputs worth more than inputs!")
 
-        if self.total_value_out:
-            per_fee = the_fee * 100 / self.total_value_out
-        else:
-            per_fee = 100
+            if self.total_value_out:
+                per_fee = the_fee * 100 / self.total_value_out
+            else:
+                per_fee = 100
 
-        fee_limit = settings.get('fee_limit', DEFAULT_MAX_FEE_PERCENTAGE)
+            fee_limit = settings.get('fee_limit', DEFAULT_MAX_FEE_PERCENTAGE)
 
-        if fee_limit != -1 and per_fee >= fee_limit:
-            raise FatalPSBTIssue("Network fee bigger than %d%% of total amount (it is %.0f%%)."
-                                % (fee_limit, per_fee))
-        if per_fee >= 5:
-            self.warnings.append(('Big Fee', 'Network fee is more than '
-                                    '5%% of total value (%.1f%%).' % per_fee))
+            if fee_limit != -1 and per_fee >= fee_limit:
+                raise FatalPSBTIssue("Network fee bigger than %d%% of total amount (it is %.0f%%)."
+                                    % (fee_limit, per_fee))
+            if per_fee >= 5:
+                self.warnings.append(('Big Fee', 'Network fee is more than '
+                                        '5%% of total value (%.1f%%).' % per_fee))
 
         if (num_op_return > 1) or num_op_return_size:
             mm = ""
