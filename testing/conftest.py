@@ -2526,7 +2526,7 @@ def goto_address_explorer(goto_home, pick_menu_item, need_keypress,
 
 @pytest.fixture
 def explorer_input_check(cap_story, press_cancel, need_keypress, is_q1, verify_qr_address, cap_menu,
-                         cap_screen_qr, cap_screen):
+                         cap_screen_qr, cap_screen, press_right):
     def doit(idx, title, story, af, in_amt=100000000, num_our_keys=1, chain="XTN", is_multi=False,
              sighash=None, sequence=None, fully_signed=False, already_signed=None):
         # collect QR codes first
@@ -2551,7 +2551,7 @@ def explorer_input_check(cap_story, press_cancel, need_keypress, is_q1, verify_q
             target_txt = what.replace(" ", "")
             assert target_txt in scr_txt
 
-            need_keypress(KEY_RIGHT if is_q1 else "9")
+            press_right()
             time.sleep(.5)
 
         press_cancel()  # QR code on screen - exit
@@ -2568,7 +2568,10 @@ def explorer_input_check(cap_story, press_cancel, need_keypress, is_q1, verify_q
         if "=== UTXO ===" == ss[idx]:
             idx += 1
             txt_amount = ss[idx]
-            assert txt_amount == f'{in_amt / 100000000:.8f} {chain}'
+            exp_amount = f'{in_amt / 100000000:.8f} {chain}'
+            if af == "unknown":
+                exp_amount += " (unverified)"
+            assert txt_amount == exp_amount
             idx += 1
             spk = ss[idx]
             if af != "unknown":
@@ -2686,7 +2689,7 @@ def explorer_input_check(cap_story, press_cancel, need_keypress, is_q1, verify_q
 
 @pytest.fixture
 def txin_explorer(cap_story, press_cancel, need_keypress, is_q1, cap_menu,
-                  pick_menu_item, explorer_input_check):
+                  pick_menu_item, explorer_input_check, press_right, press_left):
     def doit(num_inputs, inputs):
 
         time.sleep(.1)
@@ -2718,19 +2721,19 @@ def txin_explorer(cap_story, press_cancel, need_keypress, is_q1, cap_menu,
 
             explorer_input_check(i, title, story, *inp)
 
-            need_keypress(KEY_RIGHT if is_q1 else "9")
+            press_right()
 
         # currently sitting at the last story in explorer
         # try to go further (must not work and story is unchanged)
         for _ in range(2):
-            need_keypress(KEY_RIGHT if is_q1 else "9")
+            press_right()
             time.sleep(.1)
             _, xstory = cap_story()
             assert story == xstory
 
         # go back to first explorer story
         for _ in range(num_inputs):
-            need_keypress(KEY_LEFT if is_q1 else "7")
+            press_left()
             time.sleep(.1)
 
         title, story = cap_story()
@@ -2739,7 +2742,7 @@ def txin_explorer(cap_story, press_cancel, need_keypress, is_q1, cap_menu,
         # currently sitting at the first story in explorer
         # try to go further (must not work and story is unchanged)
         for _ in range(2):
-            need_keypress(KEY_LEFT if is_q1 else "7")
+            press_left()
             time.sleep(.1)
             _, xstory = cap_story()
             assert story == xstory
@@ -2760,7 +2763,7 @@ def txin_explorer(cap_story, press_cancel, need_keypress, is_q1, cap_menu,
 
 @pytest.fixture
 def txout_explorer(cap_story, press_cancel, need_keypress, is_q1, verify_qr_address, cap_menu,
-                   pick_menu_item):
+                   pick_menu_item, press_right, press_left):
     def doit(data, chain="XTN"):
         time.sleep(.1)
         title, story = cap_story()
@@ -2793,7 +2796,7 @@ def txout_explorer(cap_story, press_cancel, need_keypress, is_q1, verify_qr_addr
             for af, amount, change in d:
                 qr = verify_qr_address(af, is_change=bool(change))
                 qr_addr_list.append(qr)
-                need_keypress(KEY_RIGHT if is_q1 else "9")
+                press_right()
                 time.sleep(.5)
 
             press_cancel()  # QR code on screen - exit
@@ -2825,13 +2828,13 @@ def txout_explorer(cap_story, press_cancel, need_keypress, is_q1, verify_qr_addr
                 else:
                     raise ValueError(f"'{af}' not implemented")
 
-            need_keypress(KEY_RIGHT if is_q1 else "9")
+            press_right()
 
         # 10 outputs per story
         # currently sitting at the last story in explorer
         # try to go further (must not work and story is unchanged)
         for _ in range(2):
-            need_keypress(KEY_RIGHT if is_q1 else "9")
+            press_right()
             time.sleep(.1)
             _, xstory = cap_story()
             assert story == xstory
@@ -2839,7 +2842,7 @@ def txout_explorer(cap_story, press_cancel, need_keypress, is_q1, verify_qr_addr
         # go back to first explorer story
         story_nums = math.ceil(len(data) / 10)
         for _ in range(story_nums):
-            need_keypress(KEY_LEFT if is_q1 else "7")
+            press_left()
             time.sleep(.1)
 
         _, story = cap_story()
@@ -2848,7 +2851,7 @@ def txout_explorer(cap_story, press_cancel, need_keypress, is_q1, verify_qr_addr
         # currently sitting at the first story in explorer
         # try to go further (must not work and story is unchanged)
         for _ in range(2):
-            need_keypress(KEY_LEFT if is_q1 else "7")
+            press_left()
             time.sleep(.1)
             _, xstory = cap_story()
             assert story == xstory
