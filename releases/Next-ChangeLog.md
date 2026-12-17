@@ -7,6 +7,8 @@ your addition and anything else already in this file.**
 
 # Shared Improvements - Both Mk and Q
 
+- Bugfix: Allow empty secret in USB `nwur` so Coldcard can generate HSM user secrets and display enrollment QRs. Thanks to [MrHodl](https://github.com/MrHodlX) for the report.
+
 - Bugfix: WIF Store message signatures are now silently invalidated under a Delta PIN.
 - Bugfix: Do not treat P2SH-P2WSH outputs as bare P2SH multisig change when
   the redeem script is missing.

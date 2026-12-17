@@ -1894,4 +1894,22 @@ def test_hsm_rejects_psbt_sha_mismatch(dev, quick_start_hsm, fake_txn, sim_exec)
         wait_til_signed(dev)
     assert 'PSBT checksum mismatch' in str(e.value)
 
+def test_nwur_empty_secret_picks_secret_and_qr(dev, press_cancel):
+    for uname in (b'pick1', b'pickqr'):
+        dev.send_recv(CCProtocolPacker.delete_user(uname))
+
+    try:
+        # Empty secret: device picks 10-byte secret and returns 16-char base32 string
+        picked = dev.send_recv(CCProtocolPacker.create_user(b'pick1', USER_AUTH_TOTP, b''))
+        assert len(picked) == 16
+
+        # Empty secret with USER_AUTH_SHOW_QR: displays QR on device and returns empty string
+        qr_rv = dev.send_recv(CCProtocolPacker.create_user(
+            b'pickqr', USER_AUTH_TOTP | USER_AUTH_SHOW_QR, b''))
+        assert qr_rv == ''
+        press_cancel()
+    finally:
+        for uname in (b'pick1', b'pickqr'):
+            dev.send_recv(CCProtocolPacker.delete_user(uname))
+
 # EOF
