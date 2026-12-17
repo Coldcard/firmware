@@ -297,17 +297,17 @@ or press (2) for 18 words XOR.''' % OK, escape="12")
         # Add from Seed Vault?
         # filter only those that are correct length and type from seed vault
         opt = []
-        for i, rec in enumerate(seed_vault_iter()):
-            if pa.is_deltamode(): continue
-            raw = deserialize_secret(rec.encoded)
+        if not (pa.is_deltamode() or pa.hobbled_mode):
+            for i, rec in enumerate(seed_vault_iter()):
+                raw = deserialize_secret(rec.encoded)
 
-            nw = SecretStash.is_words(raw)
-            if nw and nw == desired_num_words:
-                # it is words, and right length
-                sk = SecretStash.decode_words(raw, bin_mode=True)
-                opt.append((i, rec.xfp, sk))
+                nw = SecretStash.is_words(raw)
+                if nw and nw == desired_num_words:
+                    # it is words, and right length
+                    sk = SecretStash.decode_words(raw, bin_mode=True)
+                    opt.append((i, rec.xfp, sk))
 
-            blank_object(raw)
+                blank_object(raw)
 
         if opt:
             escape = "2"
