@@ -1894,4 +1894,37 @@ def test_hsm_rejects_psbt_sha_mismatch(dev, quick_start_hsm, fake_txn, sim_exec)
         wait_til_signed(dev)
     assert 'PSBT checksum mismatch' in str(e.value)
 
+def test_username_rejects_control_and_delimiter_chars(dev, start_hsm, sim_exec):
+    bad_names = [
+        b"ab\ncd",
+        b"ab\rcd",
+        b"ab\x00cd",
+        b"ab\x1bcd",
+        b"ab'cd",
+        b'ab"cd',
+        b"ab,cd",
+    ]
+    secret = 32 * b"s"
+    for name in bad_names:
+        with pytest.raises(CCProtoError) as ee:
+            dev.send_recv(CCProtocolPacker.create_user(name, USER_AUTH_HMAC, secret))
+        assert 'badchars' in str(ee.value)
+
+    good = b"a-b_1.c@d"
+    dev.send_recv(CCProtocolPacker.delete_user(good))
+    try:
+        dev.send_recv(CCProtocolPacker.create_user(good, USER_AUTH_HMAC, secret))
+        start_hsm(DICT(rules=[dict(users=[good.decode('ascii')])]))
+
+        for name in bad_names:
+            with pytest.raises(CCProtoError) as ee:
+                dev.send_recv(CCProtocolPacker.user_auth(name, b"123456", totp_time=0))
+            assert 'badchars' in str(ee.value)
+
+        with pytest.raises(CCProtoError) as ee:
+            dev.send_recv(CCProtocolPacker.user_auth(b"_hidden", b"123456", totp_time=0))
+        assert 'reserved' in str(ee.value)
+    finally:
+        sim_exec("from users import Users; Users.delete(%r)" % good.decode('ascii'))
+
 # EOF
