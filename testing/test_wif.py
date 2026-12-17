@@ -842,16 +842,17 @@ def test_uncompressed_wif_not_owned_by_segwit(wrapped, with_paths, fake_txn, sta
         assert "None of the keys involved in this transaction belong to this Coldcard" in story
 
 
-def test_p2wpkh_signing_with_extra_key_origin(fake_txn, start_sign, end_sign):
+def test_p2wpkh_signing_with_extra_key_origin(fake_txn, start_sign, cap_story, press_cancel):
     po = BasicPSBT().parse(fake_txn(1, 1, segwit_in=True))
     paths = po.inputs[0].bip32_paths
-    signing_key, = paths
     other = BIP32Node.from_master_secret(os.urandom(32))
     paths[other.sec(compressed=False)] = other.fingerprint()
 
     start_sign(po.as_bytes())
-    signed = BasicPSBT().parse(end_sign())
-    assert list(signed.inputs[0].part_sigs) == [signing_key]
+    title, story = cap_story()
+    assert title == "Failure"
+    assert "Single-sig must have exactly one BIP-32 path" in story
+    press_cancel()
 
 
 @pytest.mark.parametrize("num_ins", [1, 5])

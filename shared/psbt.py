@@ -38,6 +38,7 @@ from public_constants import (
 # transaction version error
 TX_VER_ERR = "bad txn version"
 NO_KEY_ERR = "None of the keys involved in this transaction belong to this Coldcard"
+ONE_KEY_ERR = "Single-sig must have exactly one BIP-32 path"
 MAX_FUTURE_BLOCKS = const(10 * 365 * 144)       # 10 years
 
 
@@ -462,7 +463,8 @@ class psbtOutputProxy(psbtProxy):
         if af == AF_BARE_PK:
             # output is public key (not a hash, much less common)
             assert len(addr_or_pubkey) in (33, 65)   # compressed or uncompressed
-
+            if not expect_pubkey:
+                raise FraudulentChangeOutput(out_idx, ONE_KEY_ERR)
             if addr_or_pubkey != expect_pubkey:
                 raise FraudulentChangeOutput(out_idx, "P2PK change output is fraudulent")
 
@@ -582,6 +584,8 @@ class psbtOutputProxy(psbtProxy):
         elif af in [AF_CLASSIC, AF_P2WPKH]:
             # input is hash160 of a single public key
             assert len(addr_or_pubkey) == 20
+            if not expect_pubkey:
+                raise FraudulentChangeOutput(out_idx, ONE_KEY_ERR)
             if af == AF_P2WPKH and not is_compressed_pubkey(expect_pubkey):
                 raise FraudulentChangeOutput(out_idx, "SegWit change requires compressed pubkey")
             expect_pkh = hash160(expect_pubkey)
@@ -964,29 +968,19 @@ class psbtInputProxy(psbtProxy):
                 elif pubkey in psbt.wif_store:
                     which_key.add(pubkey)
 
-        elif self.addr_fmt == AF_P2WPKH_P2SH:
-            assert len(subpaths) == 1, "p2sh-p2wpkh needs one key"
+        elif self.addr_fmt in [AF_P2WPKH_P2SH, AF_CLASSIC, AF_P2WPKH, AF_BARE_PK]:
+            if len(subpaths) != 1:
+                raise FatalPSBTIssue('Input #%d: %s' % (my_idx, ONE_KEY_ERR))
             which_key, = subpaths.keys()
-
-        elif self.addr_fmt in [AF_CLASSIC, AF_P2WPKH]:
-            # input is hash160 of a single public key
-            for pubkey in subpaths:
-                if hash160(pubkey) == addr_or_pubkey:
-                    which_key = pubkey
-                    break
-            else:
-                # none of the pubkeys provided hashes to that address
+            if self.addr_fmt == AF_BARE_PK:
+                # input is single public key (less common)
+                assert len(addr_or_pubkey) in (33, 65)   # compressed or uncompressed
+                if which_key != addr_or_pubkey:
+                    # pubkey provided is just wrong vs. UTXO
+                    raise FatalPSBTIssue('Input #%d: pubkey wrong' % my_idx)
+            elif hash160(which_key) != addr_or_pubkey:
+                # pubkey provided does not hash to that address
                 raise FatalPSBTIssue('Input #%d: pubkey vs. address wrong' % my_idx)
-
-        elif self.addr_fmt == AF_BARE_PK:
-            # input is single public key (less common)
-            assert len(addr_or_pubkey) in (33, 65)   # compressed or uncompressed
-
-            if addr_or_pubkey in subpaths:
-                which_key = addr_or_pubkey
-            else:
-                # pubkey provided is just wrong vs. UTXO
-                raise FatalPSBTIssue('Input #%d: pubkey wrong' % my_idx)
 
         else:
             # we don't know how to "solve" this type of input
@@ -1802,24 +1796,23 @@ class psbtObject(psbtProxy):
             # Proof of Reserves - nothing more to check - txn is invalid anyways
             return
 
-        if the_fee is None:
-            return
-        if the_fee < 0:
-            raise FatalPSBTIssue("Outputs worth more than inputs!")
+        if the_fee is not None:
+            if the_fee < 0:
+                raise FatalPSBTIssue("Outputs worth more than inputs!")
 
-        if self.total_value_out:
-            per_fee = the_fee * 100 / self.total_value_out
-        else:
-            per_fee = 100
+            if self.total_value_out:
+                per_fee = the_fee * 100 / self.total_value_out
+            else:
+                per_fee = 100
 
-        fee_limit = settings.get('fee_limit', DEFAULT_MAX_FEE_PERCENTAGE)
+            fee_limit = settings.get('fee_limit', DEFAULT_MAX_FEE_PERCENTAGE)
 
-        if fee_limit != -1 and per_fee >= fee_limit:
-            raise FatalPSBTIssue("Network fee bigger than %d%% of total amount (it is %.0f%%)."
-                                % (fee_limit, per_fee))
-        if per_fee >= 5:
-            self.warnings.append(('Big Fee', 'Network fee is more than '
-                                    '5%% of total value (%.1f%%).' % per_fee))
+            if fee_limit != -1 and per_fee >= fee_limit:
+                raise FatalPSBTIssue("Network fee bigger than %d%% of total amount (it is %.0f%%)."
+                                    % (fee_limit, per_fee))
+            if per_fee >= 5:
+                self.warnings.append(('Big Fee', 'Network fee is more than '
+                                        '5%% of total value (%.1f%%).' % per_fee))
 
         if (num_op_return > 1) or num_op_return_size:
             mm = ""
@@ -1912,16 +1905,7 @@ class psbtObject(psbtProxy):
                 if path[0] == my_xfp:
                     in_paths.append(path[1:])
 
-        if not in_paths:
-            # We aren't adding any signatures? Can happen but we're going to be 
-            # showing a warning about that elsewhere.
-            return
-
-        shortest = min(len(i) for i in in_paths)
-        longest = max(len(i) for i in in_paths)
-        if shortest != longest or shortest <= 2:
-            # We aren't seeing shared input path lengths.
-            # They are probbably doing weird stuff, so leave them alone.
+        if not in_paths or not self.num_change_outputs:
             return
 
         # Assumption: hard/not hardened depths will match for all address in wallet
@@ -1931,10 +1915,20 @@ class psbtObject(psbtProxy):
         # Assumption: common wallets modulate the last two components only
         # of the path. Typically m/.../change/index where change is {0, 1}
         # and index changes slowly over lifetime of wallet (increasing)
-        path_len = shortest
+        path_len = len(in_paths[0])
         path_prefix = in_paths[0][0:-2]
-        idx_max = max(i[-1]&0x7fffffff for i in in_paths) + 200
         hard_pattern = hard_bits(in_paths[0])
+        for ip in in_paths[1:]:
+            if (len(ip), ip[:-2], hard_bits(ip)) != (path_len, path_prefix, hard_pattern):
+                self.warnings.append(('Troublesome Change Outs',
+                                      'Cannot verify change path: inputs have mixed derivation paths.'))
+                return
+
+        if path_len <= 2:
+            # All inputs are short paths (e.g. m/0/i); no account prefix to compare.
+            return
+
+        idx_max = max(i[-1]&0x7fffffff for i in in_paths) + 200
 
         probs = []
         for nout, out in enumerate(self.outputs):

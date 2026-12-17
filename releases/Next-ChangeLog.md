@@ -7,6 +7,15 @@ your addition and anything else already in this file.**
 
 # Shared Improvements - Both Mk and Q
 
+- Bugfix: Reject multiple BIP-32 derivation entries on single-sig PSBT inputs
+  and outputs, and warn when signing inputs mix derivation paths, preventing
+  extra derivation entries or mixed inputs from silently bypassing Troublesome
+  Change Outs warnings. Thanks to Endrik Andriansyah for reporting this.
+
+- Bugfix: Continue checking unusual outputs, pure-consolidation sighash rules,
+  and Troublesome Change Outs even when a PSBT's network fee cannot be
+  calculated (for example, when a foreign input omits its UTXO).
+
 - Bugfix: WIF Store message signatures are now silently invalidated under a Delta PIN.
 - Bugfix: Do not treat P2SH-P2WSH outputs as bare P2SH multisig change when
   the redeem script is missing.
