@@ -138,10 +138,10 @@ class Users:
             else:
                 assert len(secret) in {10, 20}
 
-        # save
+        # save (-1 for HOTP so counter 0 is accepted once, then retired at 0)
         u = cls.get()
         assert len(u) < MAX_NUMBER_USERS, 'too many'
-        u[username] = [auth_mode, b32encode(secret), 0]
+        u[username] = [auth_mode, b32encode(secret), -1 if auth_mode == USER_AUTH_HOTP else 0]
         settings.put(KEY, u)
 
         if qr_mode:
@@ -217,9 +217,6 @@ class Users:
             # totp_time provided is ignored; use own counter; but perhaps
             # they fumbled a bit and wasted a few codes, so give forward leeway
             candidates = [last_counter+i for i in range(1, 10)]
-
-            if not last_counter:
-                candidates.append(0)
         else:
             # time based: try back a few slots, but only if not already used up
             if totp_time < 52622505:
@@ -306,7 +303,7 @@ async def make_user_sub_menu(menu, label, item):
     if info.auth_mode == USER_AUTH_TOTP:
         dets = "TOTP: " + ('unused' if not info.last_counter else 'active')
     elif info.auth_mode == USER_AUTH_HOTP:
-        dets = "HOTP: count=%d" % info.last_counter
+        dets = "HOTP: " + ('unused' if info.last_counter < 0 else 'count=%d' % info.last_counter)
     elif info.auth_mode == USER_AUTH_HMAC:
         dets = "Password: " + ('unused' if not info.last_counter else 'active')
 
