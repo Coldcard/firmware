@@ -25,7 +25,7 @@ def fake_txn(dev, pytestconfig):
              outstyles=['p2pkh'],  psbt_hacker=None, change_outputs=[],
              capture_scripts=None, add_xpub=None, op_return=None, taproot_in=False,
              psbt_v2=None, input_amount=1E8, unknown_out_script=None, lock_time=0,
-             sequences=None, sighashes=None, dupe_ins=[], p2pk_in=False):
+             sequences=None, sighashes=None, dupe_ins=[], p2pk_in=False, full_utxo=False):
 
         psbt = BasicPSBT()
 
@@ -112,6 +112,8 @@ def fake_txn(dev, pytestconfig):
             if segwit_in:
                 # just utxo for segwit
                 psbt.inputs[i].witness_utxo = supply.vout[-1].serialize()
+                if full_utxo:
+                    psbt.inputs[i].utxo = supply.serialize_with_witness()
             else:
                 # whole tx for pre-segwit
                 psbt.inputs[i].utxo = supply.serialize_with_witness()

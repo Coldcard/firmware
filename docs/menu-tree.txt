@@ -149,6 +149,9 @@
       25%
       50%
       no limit
+    Strict Segwit
+      Default Off
+      Full Prev TXNs
     Idle Timeout
        2 minutes
        5 minutes
@@ -548,6 +551,9 @@
       25%
       50%
       no limit
+    Strict Segwit
+      Default Off
+      Full Prev TXNs
     Idle Timeout
        2 minutes
        5 minutes

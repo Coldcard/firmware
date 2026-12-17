@@ -195,6 +195,10 @@ SettingsMenu = [
     NonDefaultMenuItem('NFC Push Tx', 'ptxurl', menu=pushtx_setup_menu),
     MenuItem('Display Units', chooser=value_resolution_chooser),
     MenuItem('Max Network Fee', chooser=max_fee_chooser),
+    ToggleMenuItem('Strict Segwit', 'swfull', ['Default Off', 'Full Prev TXNs'],
+           story=('Require full previous transactions for all inputs. '
+                  'This verifies their amounts, but makes PSBTs larger and may not '
+                  'be supported by all wallets.')),
     MenuItem('Idle Timeout', chooser=idle_timeout_chooser),
     MenuItem('Idle Timeout (on battery)', chooser=battery_idle_timeout_chooser,
                                                  predicate=version.has_battery),
