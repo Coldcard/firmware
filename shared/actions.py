@@ -893,18 +893,17 @@ async def start_login_sequence():
     try:
         from ccc import sssp_spending_policy, sssp_word_challenge
 
-        if sp_unlock and sssp_spending_policy('words'):
-            # challenge them also for first and last seed word! (will reboot on fail)
-            await sssp_word_challenge()
-            dis.fullscreen("Startup...")
+        pa.hobbled_mode = sssp_spending_policy('en')
 
         if sp_unlock:
+            if sssp_spending_policy('words'):
+                # challenge them also for first and last seed word! (will reboot on fail)
+                await sssp_word_challenge()
+                dis.fullscreen("Startup...")
+
             # Disable spending policy going forward; user has to re-enable.
             pa.hobbled_mode = False
             sssp_spending_policy('en', set_value=False)
-        else:
-            # normal entry mode, but might have policy enabled, if so enable it now.
-            pa.hobbled_mode = sssp_spending_policy('en')
 
     except: pass
 
