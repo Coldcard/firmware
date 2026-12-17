@@ -55,6 +55,7 @@ from utils import call_later_ms
 #   sd2fa = (list of strings): track which SD card is needed for login
 #   bkpw = (string): last backup password, so can be re-used easily
 #   sighshchk = (bool) set if sighash checks are disabled
+#   swfull = (bool) require full previous transactions for all inputs
 #   seedvault = (bool) opt-in enable seed vault feature
 #   seeds = list of stored secrets for seedvault feature
 #   bright = (int:0-255) LCD brightness when on battery

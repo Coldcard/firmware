@@ -48,7 +48,7 @@
     - tested with: 250 inputs, 2000 outputs
 - bitcoin limits transactions to 100k, but there could be large input transactions
   inside the PSBT. Reduce this by using segwit signatures and provide only the
-  individual UTXO ("out points").
+  individual UTXO ("out points"), unless _Strict Segwit_ (`Full Prev TXNs`) is enabled.
 - every transaction needs to have at least one output, or we reject it
 
 
@@ -109,6 +109,12 @@
 - Coldcard will, by default, reject any txn that pays a fee of more than 10% of its total
   value to miners. This limit is a setting: 10% (default), 25%, 50% or 'no limit'.
 - Fees over 5% (was 1%) are shown as warnings.
+- Witness-only Segwit inputs (`PSBT_IN_WITNESS_UTXO`) are checked against the
+  128-entry Outpoint Value Cache (FIFO), which covers normal spending without
+  requiring full previous transactions. For very large transactions (>128 inputs)
+  or if you prefer full previous-transaction verification on every input,
+  enable _Settings > Strict Segwit > Full Prev TXNs_ (makes PSBTs larger; BIP-322
+  Proof of Reserves is exempt).
 
 # Developer / Source Code
 

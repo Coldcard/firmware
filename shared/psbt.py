@@ -1980,6 +1980,7 @@ class psbtObject(psbtProxy):
         prevouts = set()
         foreign_por = False
         ovc = None if self.por322 else history.OutptValueCache.get_cache()
+        strict_segwit = settings.get('swfull', False) and not self.por322
 
         for i, txi in self.input_iter():
             # check for duplicate inputs
@@ -1996,6 +1997,8 @@ class psbtObject(psbtProxy):
                 if inp.num_our_keys and not inp.fully_signed:
                     # we cannot proceed if the input is ours and there is no UTXO
                     raise FatalPSBTIssue('Missing own UTXO(s). Cannot determine value being signed')
+                elif strict_segwit:
+                    raise FatalPSBTIssue('Input #%d requires full previous transaction' % i)
                 else:
                     # input clearly not ours
                     foreign.append(i)
@@ -2012,8 +2015,11 @@ class psbtObject(psbtProxy):
             # - also validates redeem_script when present
             # - also finds appropriate multisig wallet to be used
             addr_or_pubkey, subpaths = inp.analyze_input(utxo, self)
-            if not inp.utxo and not inp.is_segwit:
-                unverified_witness_utxo.append(i)
+            if not inp.utxo:
+                if strict_segwit:
+                    raise FatalPSBTIssue('Input #%d requires full previous transaction' % i)
+                if not inp.is_segwit:
+                    unverified_witness_utxo.append(i)
             inp.determine_my_signing_key(i, utxo, addr_or_pubkey, subpaths,
                                          self.my_xfp, self, cosign_xfp)
 

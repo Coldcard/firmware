@@ -1347,7 +1347,7 @@ def fake_ms_txn(pytestconfig):
              outstyles=['p2pkh'], change_outputs=[], incl_xpubs=False, hack_psbt=None,
              hack_change_out=False, input_amount=1E8, psbt_v2=None, bip67=True,
              violate_script_key_order=False, path_mapper=None, inp_af=AF_P2WSH,
-             force_outstyle=None, lock_time=0):
+             force_outstyle=None, lock_time=0, full_utxo=False):
 
         psbt = BasicPSBT()
         if psbt_v2 is None:
@@ -1418,6 +1418,8 @@ def fake_ms_txn(pytestconfig):
 
             if inp_af in [AF_P2WSH, AF_P2WSH_P2SH]:
                 psbt.inputs[i].witness_utxo = supply.vout[-1].serialize()
+                if full_utxo:
+                    psbt.inputs[i].utxo = supply.serialize_with_witness()
             else:
                 psbt.inputs[i].utxo = supply.serialize_with_witness()
 

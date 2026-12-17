@@ -11,7 +11,7 @@ from psbt import (BasicPSBT, BasicPSBTInput, BasicPSBTOutput, PSBT_IN_REDEEM_SCR
                   PSBT_GLOBAL_VERSION, PSBT_GLOBAL_TX_VERSION,
                   PSBT_GLOBAL_FALLBACK_LOCKTIME, PSBT_GLOBAL_INPUT_COUNT,
                   PSBT_GLOBAL_OUTPUT_COUNT, PSBT_GLOBAL_TX_MODIFIABLE,
-                  PSBT_IN_WITNESS_UTXO, PSBT_IN_PREVIOUS_TXID,
+                  PSBT_IN_WITNESS_UTXO, PSBT_IN_FINAL_SCRIPTSIG, PSBT_IN_PREVIOUS_TXID,
                   PSBT_IN_OUTPUT_INDEX, PSBT_IN_SEQUENCE,
                   PSBT_IN_REQUIRED_TIME_LOCKTIME, PSBT_IN_REQUIRED_HEIGHT_LOCKTIME,
                   PSBT_OUT_AMOUNT, PSBT_OUT_SCRIPT)
@@ -2171,6 +2171,77 @@ def test_nested_segwit_witness_utxo_only_fee_shown(dev, fake_txn, start_sign,
     assert "Network fee" in story
     assert "unverified witness UTXO" not in story
     end_sign(accept=True)
+
+@pytest.mark.parametrize('wrapped', [False, True])
+@pytest.mark.parametrize('drop_witness_utxo', [False, True])
+def test_strict_segwit_requires_full_utxo(wrapped, drop_witness_utxo, fake_txn, settings_set,
+                                          settings_remove, start_sign, cap_story, press_cancel,
+                                          end_sign):
+    def drop_wutxo(psbt):
+        psbt.inputs[0].witness_utxo = None
+
+    settings_set('swfull', 1)
+    try:
+        psbt = fake_txn(1, 1, segwit_in=True, wrapped=wrapped)
+        start_sign(psbt)
+        time.sleep(.1)
+        title, story = cap_story()
+        assert title == "Failure"
+        assert "requires full previous transaction" in story
+        press_cancel()
+
+        # Providing full non-witness UTXO (with or without witness_utxo) satisfies strict Segwit mode
+        psbt_full = fake_txn(1, 1, segwit_in=True, wrapped=wrapped, full_utxo=True,
+                             psbt_hacker=(drop_wutxo if drop_witness_utxo else None))
+        start_sign(psbt_full)
+        time.sleep(.1)
+        title, story = cap_story()
+        assert title == "OK TO SEND?"
+        assert "Network fee" in story
+        end_sign(accept=True)
+    finally:
+        settings_remove('swfull')
+
+@pytest.mark.parametrize('case', [
+    'missing_utxo', 'taproot', 'wrapped_p2wsh_no_ws', 'finalized_wrapped_p2wpkh',
+])
+def test_strict_segwit_rejects_foreign_without_full_utxo(case, fake_txn, settings_set,
+                                                         settings_remove, start_sign,
+                                                         cap_story, press_cancel):
+    def hack(psbt):
+        txo = CTxOut()
+        txo.deserialize(BytesIO(psbt.inputs[1].witness_utxo))
+        psbt.inputs[1].bip32_paths.clear()
+        psbt.inputs[1].utxo = None
+        psbt.inputs[1].redeem_script = None
+        psbt.inputs[1].witness_script = None
+        if case == 'missing_utxo':
+            psbt.inputs[1].witness_utxo = None
+            return
+        if case == 'taproot':
+            spk = b'\x51\x20' + b'\x11' * 32
+        elif case == 'wrapped_p2wsh_no_ws':
+            redeem_script = b'\x00\x20' + b'\x22' * 32
+            spk = b'\xa9\x14' + hash160(redeem_script) + b'\x87'
+            psbt.inputs[1].redeem_script = redeem_script
+        elif case == 'finalized_wrapped_p2wpkh':
+            redeem_script = b'\x00\x14' + b'\x33' * 20
+            spk = b'\xa9\x14' + hash160(redeem_script) + b'\x87'
+            psbt.inputs[1].unknown[bytes([PSBT_IN_FINAL_SCRIPTSIG])] = (
+                bytes([len(redeem_script)]) + redeem_script)
+        psbt.inputs[1].witness_utxo = CTxOut(txo.nValue, spk).serialize()
+
+    settings_set('swfull', 1)
+    try:
+        psbt = fake_txn(2, 1, segwit_in=True, full_utxo=True, psbt_hacker=hack)
+        start_sign(psbt)
+        time.sleep(.1)
+        title, story = cap_story()
+        assert title == "Failure"
+        assert "Input #1 requires full previous transaction" in story
+        press_cancel()
+    finally:
+        settings_remove('swfull')
 
 def test_own_legacy_witness_utxo_only_fails(dev, fake_txn, start_sign, cap_story, press_cancel):
     def hack(psbt):
