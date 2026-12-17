@@ -39,6 +39,10 @@ your addition and anything else already in this file.**
 - Enhancement: Choose BIP-85 Base64 password lengths from 21 to 86 characters.
   The default remains 21 characters, preserving existing passwords.
 
+- Bugfix: Prevent master wallet duress secrets from leaking into temporary seed
+  or BIP-39 passphrase backups by reading Trick PIN settings directly from the
+  active wallet.
+
 # Mk Specific Changes
 
 ## 5.6.? - 2026-10-??
