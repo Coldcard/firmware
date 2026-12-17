@@ -5053,4 +5053,49 @@ def test_multisig_missing_witness_script(signature_count, clear_ms, import_ms_wa
         try_sign(raw, finalize=True)
 
 
+def test_multisig_own_forged_chain_code(clear_ms, offer_ms_import, dev, press_select,
+                                        cap_story, settings_get):
+    from base58 import decode_base58_checksum, encode_base58_checksum
+    from bip32 import BIP32Node
+    from constants import simulator_fixed_xfp
+
+    clear_ms()
+    my_xpub = dev.send_recv(CCProtocolPacker.get_xpub("m/48'/0'/0'/2'"))
+    netcode = 'BTC' if my_xpub[0] == 'x' else 'XTN'
+    deriv = "m/48'/0'/0'/2'" if netcode == 'BTC' else "m/48'/1'/0'/2'"
+    my_xpub = dev.send_recv(CCProtocolPacker.get_xpub(deriv))
+    my_xfp = struct.pack('<I', simulator_fixed_xfp).hex().upper()
+
+    # Flip one byte in the 32-byte BIP-32 chain code (bytes 13..45 of serialized xpub)
+    raw = bytearray(decode_base58_checksum(my_xpub))
+    raw[13] ^= 0xff
+    forged_xpub = encode_base58_checksum(bytes(raw))
+    assert forged_xpub != my_xpub
+
+    cosigner_node = BIP32Node.from_master_secret(b'\x42' * 32, netcode=netcode)
+    cosigner_xfp = cosigner_node.fingerprint().hex().upper()
+    cosigner_xpub = cosigner_node.subkey_for_path(deriv.replace("'", "h")[2:]).hwif(as_private=False)
+
+    bad_cfg = (
+        f"Name: BadCC\n"
+        f"Policy: 2 of 2\n"
+        f"Derivation: {deriv}\n"
+        f"Format: P2WSH\n\n"
+        f"{my_xfp}: {forged_xpub}\n"
+        f"{cosigner_xfp}: {cosigner_xpub}\n"
+    )
+    with pytest.raises(Exception) as ee:
+        offer_ms_import(bad_cfg)
+    assert 'wrong chain code' in str(ee.value)
+
+    good_cfg = bad_cfg.replace(forged_xpub, my_xpub)
+    offer_ms_import(good_cfg)
+    time.sleep(0.1)
+    title, story = cap_story()
+    assert 'Create new multisig wallet?' in story
+    press_select()
+    time.sleep(0.2)
+    assert len(settings_get('multisig', [])) == 1
+
+
 # EOF
