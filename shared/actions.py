@@ -2946,9 +2946,16 @@ async def collect_codex32_shares(title):
                             'length must match. Order does not matter.', title=title):
         return
 
+    delta = pa.is_deltamode()
     expected = None
-    shares = {Share.parse(s) for s in settings.master_get('c32_shares', [])}
-    if shares:
+
+    if delta:
+        shares = set()
+    else:
+        shares = {Share.parse(s) for s in settings.master_get('c32_shares', [])}
+
+    saved_shares = bool(shares)
+    if saved_shares:
         first = next(iter(shares))
         expected = (first.hrp, first.uid, first.threshold, len(first))
 
@@ -2971,15 +2978,21 @@ async def collect_codex32_shares(title):
         value = await import_codex32_share(intro, title if version.has_qwerty else None, prefix)
         if value is False:
             if not shares: return
+
             msg = 'Discard collected shares?\n\nPress (1) to Save & Exit.'
             if pa.is_secret_blank():
                 msg += ('\n\nWARNING: Without a master wallet, saved shares will not be'
                         ' protected by encryption.')
+
             ch = await ux_show_story(msg, escape='1')
-            if ch not in "1y": continue
-            if ch == '1':
+            if ch not in '1y': continue
+            if ch == 'y':
+                shares.clear()
+                break
+
+            if not delta:
                 dis.fullscreen('Saving...')
-            settings.master_set('c32_shares', [s.to_string() for s in shares] if ch == "1" else [])
+                settings.master_set('c32_shares', [s.to_string() for s in shares])
             return
 
         if not value:
@@ -3008,7 +3021,9 @@ async def collect_codex32_shares(title):
         expected = details
         shares.add(share)
 
-    settings.master_set('c32_shares', [])
+    if saved_shares:
+        settings.master_set('c32_shares', [])
+
     return list(shares)
 
 async def codex32_derive_shares(*a):
