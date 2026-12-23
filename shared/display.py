@@ -100,7 +100,7 @@ class Display:
                 # use last char in font as error char for junk we don't
                 # know how to render
                 fn = font.lookup(font.code_range.stop)
-            bits = bytearray(fn.w * fn.h)
+            bits = bytearray(((fn.w + 7) // 8) * fn.h)
             bits[0:len(fn.bits)] = fn.bits
             if invert:
                 bits = bytearray(i^0xff for i in bits)
