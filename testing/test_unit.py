@@ -140,6 +140,9 @@ def test_addr_decode(unit_test):
     # - runs som known examples thru CTxIn and check it categories, and extracts pubkey/pkh right
     unit_test('devtest/unit_addrs.py')
 
+def test_secret_cache_expiry_task(unit_test):
+    unit_test('devtest/unit_secret_cache.py')
+
 def test_clear_seed(unit_test, reset_seed_words):
     try:
         unit_test('devtest/clear_seed.py')

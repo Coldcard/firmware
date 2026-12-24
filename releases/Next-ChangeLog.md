@@ -39,6 +39,9 @@ your addition and anything else already in this file.**
 - Enhancement: Choose BIP-85 Base64 password lengths from 21 to 86 characters.
   The default remains 21 characters, preserving existing passwords.
 
+- Bugfix: Prevent repeated access to cached secrets from accumulating redundant
+  background tasks.
+
 # Mk Specific Changes
 
 ## 5.6.? - 2026-10-??
