@@ -13,8 +13,8 @@ from imptask import IMPT, die_with_debug
 
 assert not glob.dis, "main reimport"
 
-# this makes the GC run when larger objects are free in an attempt to reduce fragmentation.
-gc.threshold(4096)
+# Trigger GC every 20 KiB allocated (~3.4% of heap) to curb fragmentation without frequent pauses.
+gc.threshold(20 * 1024)
 
 # useful for debug: start serial port early, when possible
 try:
