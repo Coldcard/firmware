@@ -385,7 +385,7 @@ class NFCHandler:
         # - especially after any flash write, which is very slow: 5.5ms per 16byte
         while 1:
             try:
-                self.i2c.readfrom_mem(I2C_ADDR_USER, 0, 0, addrsize=16)
+                self.i2c.readfrom_mem(I2C_ADDR_USER, 0, 1, addrsize=16)
                 return
             except OSError:
                 await sleep_ms(3)
