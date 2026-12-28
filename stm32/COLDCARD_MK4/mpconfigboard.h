@@ -97,12 +97,6 @@ extern void ckcc_early_init(void);
 #define USBD_CONFIGURATION_FS_STRING  "FS Config"
 #define USBD_INTERFACE_FS_STRING      "FS Interface"
 
-// Where the heap should end up.
-extern void *ckcc_heap_start(void);
-extern void *ckcc_heap_end(void);
-#define MICROPY_HEAP_START      ckcc_heap_start()
-#define MICROPY_HEAP_END        ckcc_heap_end()
-
 // Features/or not.
 #define MICROPY_HW_ENABLE_DHT       (0)
 #define MICROPY_HW_ENABLE_ADC       (0)
