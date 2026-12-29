@@ -60,3 +60,5 @@ your addition and anything else already in this file.**
 
 - Enhancement: `Delete All` Secure Notes & Passwords
 
+- Enhancement: Speed up menu navigation on Q1 by avoiding unnecessary screen redraws.
+
