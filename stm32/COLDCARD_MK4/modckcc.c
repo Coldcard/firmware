@@ -315,33 +315,6 @@ void ckcc_boardctrl_after_boot_py(boardctrl_state_t *state)
     // nothing to do, no way to report failures anyway
 }
 
-// ckcc_heap_start()
-//
-    void *
-ckcc_heap_start(void)
-{
-    // see layout.ld (linker script)
-    extern uint32_t _heap_start;
-
-    return &_heap_start;
-}
-
-// ckcc_heap_start()
-//
-    void *
-ckcc_heap_end(void)
-{
-    extern uint32_t _ram_end;
-    uint8_t *rv = (uint8_t *)&_ram_end;
-
-    if((DBGMCU->IDCODE & 0xfff) == 0x461) {
-        rv += 160*1024;
-    }
-
-    // Mark 1 and 2 
-    return rv;
-}
-
 // There is no classical C heap in bare-metal ports, only Python
 // garbage-collected heap. For completeness, emulate C heap via
 // GC heap. Note that MicroPython core never uses malloc() and friends,
