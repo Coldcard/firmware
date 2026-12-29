@@ -10,9 +10,9 @@
 #    - 'abandon' * 17 + 'agent'
 #    - 'abandon' * 11 + 'about'
 #
-import ngu, uctypes, gc, bip39, utime
+import ngu, uctypes, gc, bip39, utime, uasyncio
 from uhashlib import sha256
-from utils import swab32, call_later_ms, B2A, node_from_privkey
+from utils import swab32, B2A, node_from_privkey
 
 
 SEED_LEN_OPTS = [12, 18, 24]
@@ -226,6 +226,7 @@ class SensitiveValues:
     # class-level cache
     _cache_secret = None
     _cache_used = None
+    _cache_task = None
 
     def __init__(self, secret=None, bip39pw='', bypass_tmp=False, enforce_delta=False):
         self.spots = []
@@ -266,7 +267,7 @@ class SensitiveValues:
                 # DO NOT save to cache if we are bypassing tmp
                 # we mostly just need it for some  specific
                 # operation after which we go back to tmp
-                self.save_to_cache()
+                self.cache_secret(self.secret)
 
             self.spots.append(self.secret)
 
@@ -280,53 +281,33 @@ class SensitiveValues:
     def clear_cache(cls):
         # clear cached secrets we have
         # - call any time, certainly when main secret changes
-        # - will be called after 2 minutes of idle keypad
         blank_object(cls._cache_secret)
         cls._cache_secret = None
         cls._cache_used = None
 
-    def save_to_cache(self):
-        # add to cache, must copy here to avoid wipe
-        if not self._cache_secret:
-            SensitiveValues._cache_secret = bytearray(self.secret)
-        else:
-            assert SensitiveValues._cache_secret == self.secret
-
-        SensitiveValues._cache_used = utime.ticks_ms()
-
-        call_later_ms(CACHE_CHECK_RATE, self.cache_check)
-
     @classmethod
     def cache_secret(cls, main_secret):
-        # During login we learn the main secret so we can decrypt
-        # the settings, so want to catch that in cache since user is likely
-        # to do something useful immediately after login
-        SensitiveValues._cache_used = utime.ticks_ms()
+        if cls._cache_secret is None:
+            # A pending check can survive clear_cache() and watch the new secret.
+            if cls._cache_task is None:
+                cls._cache_task = uasyncio.create_task(cls.cache_check())
+            cls._cache_secret = bytearray(main_secret)
+        else:
+            assert cls._cache_secret == main_secret
 
-        if cls._cache_secret:
-            assert SensitiveValues._cache_secret == main_secret
-            return
-
-        SensitiveValues._cache_secret = bytearray(main_secret)
-        call_later_ms(CACHE_CHECK_RATE, cls.cache_check)
+        cls._cache_used = utime.ticks_ms()
 
     @classmethod
     async def cache_check(cls):
-        # verify the cache has been used recently, else clear it.
-
-        if not cls._cache_used:
-            # called after already cleared
-            return
-
-        now = utime.ticks_ms() 
-        dt = utime.ticks_diff(now, cls._cache_used)
-
-        if dt >= CACHE_MAX_LIFE:
-            # clear cached secrets after 1 minute if unused
+        try:
+            while cls._cache_used is not None:
+                idle = utime.ticks_diff(utime.ticks_ms(), cls._cache_used)
+                if idle >= CACHE_MAX_LIFE:
+                    break
+                await uasyncio.sleep_ms(min(CACHE_CHECK_RATE, CACHE_MAX_LIFE - idle))
+        finally:
+            cls._cache_task = None
             cls.clear_cache()
-        else:
-            # keep waiting
-            call_later_ms(CACHE_CHECK_RATE, cls.cache_check)
 
     def __enter__(self):
         # complexity moved to __init__
