@@ -365,14 +365,15 @@ class {cls_name}:
     @classmethod
     def lookup(cls, cp):
         # lookup glyph data for a single codepoint, or return None
-        px = cls._data.get(cp)
+        if not isinstance(cp, str) or len(cp) != 1: return None
+        px = cls._data.get(ord(cp))
         if not px: return None
 
         return GlyphInfo(len(px) * 2 // {CELL_H}, {CELL_H}, px)
 
     _data = ''' + '{\n')
         for ch, raw in results:
-            fp.write(f'       {ch!r}: {raw},\n')
+            fp.write(f'       {ord(ch)}: {raw},\n')
         fp.write('    }\n')
         
 
