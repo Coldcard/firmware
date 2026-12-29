@@ -117,6 +117,10 @@ class Display:
         self.last_buf = self.make_buf(0)
         self.next_buf = self.make_buf(32)
 
+        self._blank_row = self.next_buf[0][:]
+        self._menu_rows = None
+        self._menu_top = 0
+
         # state of progress bar (bottom edge)
         self.last_prog = (-1, -1)
         self.next_prog = (0, -1)
@@ -218,6 +222,10 @@ class Display:
             x = max(0, (WIDTH - w) // 2)
         self.gpu.take_spi()
         self.dis.show_zpixels(x, y, w, h, data)
+        # A battery IRQ can draw a status icon while menu rows are being rotated.
+        # The icon is already on the LCD. Don't flush a partial text frame.
+        if y + h <= TOP_MARGIN and self._menu_rows is not None:
+            return
         self.mark_correct(x, y, w, h)
         self.show()
 
@@ -306,6 +314,7 @@ class Display:
         if not _internal:
             self.gpu.take_spi()
             self.dis.fill_rect(0, TOP_MARGIN, WIDTH, HEIGHT-TOP_MARGIN, 0x0)
+        self._menu_rows = None
         self.last_buf = self.make_buf(32)
         self.next_buf = self.make_buf(32)
         self.next_prog = (0, -1)
@@ -313,6 +322,7 @@ class Display:
 
     def clear(self):
         # clear text
+        self._menu_rows = None
         self.next_buf = self.make_buf(32)
         # clear progress bar & scroll bar
         self.next_prog = (0, -1)
@@ -329,8 +339,13 @@ class Display:
             self.draw_status(full=True)
             self.last_buf = self.make_buf(0xfff0)
 
+        if not cursor or cursor.cur_type != CURSOR_MENU:
+            self._menu_rows = None
+
         lines = just_lines or range(CHARS_H)
         for y in lines:
+            if self.next_buf[y] == self.last_buf[y]:
+                continue
             py = TOP_MARGIN + (y * CELL_H)
             x = 0
             while x < CHARS_W:
@@ -565,6 +580,30 @@ class Display:
         # - see self.set_lcd_brightness()
         return 
 
+    def menu_start(self, top, count):
+        # Keep the composed rows aligned with the visible menu items.
+        rows = self._menu_rows
+        if rows is None or abs(top - self._menu_top) > 1:
+            self.clear()
+            self._menu_rows = [None] * CHARS_H
+        else:
+            self.next_prog = (0, -1)
+            self.next_scroll = None
+            if top != self._menu_top:
+                for buf in (rows, self.next_buf):
+                    if top > self._menu_top:
+                        buf.append(buf.pop(0))
+                    else:
+                        buf.insert(0, buf.pop())
+
+            # The last page or a shorter menu can leave unused rows.
+            for y in range(max(0, count - top), CHARS_H):
+                if rows[y] is not None:
+                    self.next_buf[y][:] = self._blank_row
+                    rows[y] = None
+
+        self._menu_top = top
+
     def menu_draw(self, ry, msg, is_sel, is_checked, space_indicators):
         # draw a menu item, perhaps selected, checked.
         assert CHARS_W == 34
@@ -574,6 +613,12 @@ class Display:
             # ok because the mk4 had a 5th, half-line as a hint
             return
 
+        rows = self._menu_rows
+        row = (msg, is_sel, is_checked, space_indicators)
+        if rows is not None and rows[ry] == row:
+            return
+
+        self.next_buf[ry][:] = self._blank_row
         if msg[0] == ' ' and space_indicators:
             # unused, but might need?
             msg = '␣' + msg[1:]
@@ -583,6 +628,8 @@ class Display:
 
         if is_checked:
             self.text(len(msg)+2, ry, '✔')
+        if rows is not None:
+            rows[ry] = row
 
     def menu_show(self, cursor_y):
         cs = CursorSpec(0, cursor_y or 0, CURSOR_MENU)

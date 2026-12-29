@@ -287,7 +287,10 @@ class MenuSystem:
         #
         from glob import dis
 
-        dis.clear()
+        if has_qwerty:
+            dis.menu_start(self.ypos, self.count)
+        else:
+            dis.clear()
 
         cursor_y = None
         for n in range(PER_M+1):

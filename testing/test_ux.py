@@ -1260,6 +1260,26 @@ def test_destroy_seed(goto_home, pick_menu_item, cap_story, press_select,
     time.sleep(0.01)
 
 
+def test_q1_menu_battery_irq(only_q1, simulator, sim_exec, goto_home):
+    goto_home()
+    assert sim_exec('''\
+from battery import nbat_pin
+from glob import dis
+from ux import the_ux
+try:
+    dis.menu_start(0, 2)
+    dis.menu_draw(0, 'First', True, False, False)
+    before = dis.last_buf[0][:]
+    nbat_pin.simulate_irq()
+    assert dis.last_buf[0] == before
+    dis.menu_draw(1, 'Second', False, False, False)
+    dis.menu_show(0)
+    assert dis.last_buf[1][1] == ord('S')
+finally:
+    the_ux.top_of_stack().show()
+''') == ''
+
+
 def test_menu_wrapping(goto_home, pick_menu_item, cap_story, cap_menu,
                        press_select, press_up, press_down, press_cancel,
                        is_q1, settings_remove):
