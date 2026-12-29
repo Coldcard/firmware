@@ -13,6 +13,10 @@ from charcodes import OUT_CTRL_TITLE, OUT_CTRL_ADDRESS
 from font_iosevka import CELL_W, CELL_H, TEXT_PALETTES, COL_TEXT, COL_DARK_TEXT, COL_SCROLL_DARK
 from font_iosevka import FontIosevka
 
+# The generated font uses the same integer code points as the display buffer.
+GLYPHS = FontIosevka._data
+WIDE_CODES = {ord(ch) for ch in FontIosevka.DOUBLE_WIDE}
+
 #WIDTH = const(320)
 #HEIGHT = const(240)
 LEFT_MARGIN = const(7)      # equal on right side, but used for scroll bar
@@ -287,11 +291,14 @@ class Display:
             #print("BAD Draw '%s' at y=%d" % (msg, y))
             return     # past bottom
 
-        for ch in msg:
+        # ASCII bytes are already codepoints. Avoid interning each character.
+        raw = msg.encode()
+        codes = raw if len(raw) == len(msg) else map(ord, msg)
+        for code in codes:
             if x >= CHARS_W: break
-            self.next_buf[y][x] = ord(ch) + attr
+            self.next_buf[y][x] = code + attr
             x += 1
-            if ch in FontIosevka.DOUBLE_WIDE:
+            if code in WIDE_CODES:
                 if x >= CHARS_W-1:
                     # trying to draw double-wide in last (half) of right edge: avoid
                     #self.next_buf[y][x-1] = 32
@@ -340,15 +347,15 @@ class Display:
                     continue
 
                 px = LEFT_MARGIN + (x * CELL_W)
-                ch = chr(self.next_buf[y][x] & ~ATTR_MASK)
-                attr = (self.next_buf[y][x] & ATTR_MASK)
+                cell = self.next_buf[y][x]
+                code = cell & ~ATTR_MASK
+                attr = cell & ATTR_MASK
 
-                if ch == ' ':
+                if code == 32:
                     # space - look for horz runs & fill w/ blank
                     run = 1
-                    here = self.next_buf[y][x]
                     for x2 in range(x+1, CHARS_W):
-                        if self.next_buf[y][x2] != here:
+                        if self.next_buf[y][x2] != cell:
                             break                                        
                         run += 1
 
@@ -357,15 +364,16 @@ class Display:
                     x += run
                     continue
 
-                fn = FontIosevka.lookup(ch)
-                if not fn:
+                bits = GLYPHS.get(code)
+                if not bits:
                     # unknown char
                     x += 1
                     continue
 
-                self.dis.show_pal_pixels(px, py, fn.w, fn.h, TEXT_PALETTES[attr >> 16], fn.bits)
-
-                x += fn.w // CELL_W
+                # Two pixels per byte, including double-width glyphs.
+                width = len(bits) * 2 // CELL_H
+                self.dis.show_pal_pixels(px, py, width, CELL_H, TEXT_PALETTES[attr >> 16], bits)
+                x += width // CELL_W
 
             self.last_buf[y][:] = self.next_buf[y]
 

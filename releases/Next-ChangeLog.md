@@ -58,5 +58,7 @@ your addition and anything else already in this file.**
 
 ## 1.5.?Q - 2026-10-??
 
+- Enhancement: Speed up text rendering on Q1 and reduce memory usage.
+
 - Enhancement: `Delete All` Secure Notes & Passwords
 
