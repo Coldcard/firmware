@@ -964,7 +964,8 @@ class USBHandler:
         assert 1 <= total_size <= MAX_UPLOAD_LEN, 'long'
         assert offset + len(data) <= total_size, 'long'
 
-        if hsm_active or pa.hobbled_mode:
+        psbt_only = hsm_active or pa.hobbled_mode
+        if psbt_only:
             # additional restriction in HSM mode or hobbled: must be PSBT
             assert offset+len(data) <= total_size <= MAX_TXN_LEN, 'psbt'
             if offset == 0:
@@ -984,7 +985,7 @@ class USBHandler:
             #   length and appends hdr, but that's kinda a bug, so support both
             is_trailer = (pos == (total_size - FW_HEADER_SIZE) or pos == total_size)
 
-            if pos == (FW_HEADER_OFFSET & ~255) and len(here) == 256:
+            if not psbt_only and pos == (FW_HEADER_OFFSET & ~255) and len(here) == 256:
                 hdr = memoryview(here)[-128:]
                 magic, = unpack_from('<I', hdr[0:4])
                 if magic == FW_HEADER_MAGIC:
@@ -994,7 +995,7 @@ class USBHandler:
                     self.is_fw_upgrade = bytes(hdr)
                     assert not pa.tmp_value, "tmp"
 
-            if is_trailer and self.is_fw_upgrade:
+            if not psbt_only and is_trailer and self.is_fw_upgrade:
                 # expect the trailer to exactly match the original one
                 assert len(here) == 128      # == FW_HEADER_SIZE
                 hdr = memoryview(here)[-128:]
