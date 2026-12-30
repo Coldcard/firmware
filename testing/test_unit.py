@@ -132,6 +132,9 @@ def test_backups_blankish(unit_test, set_seed_words):
 
     unit_test('devtest/backups.py')
 
+def test_bip32(unit_test):
+    unit_test('devtest/unit_bip32.py')
+
 def test_bip143(unit_test):
     # exercise hash digesting for bip143 signatures
     unit_test('devtest/unit_bip143.py')

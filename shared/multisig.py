@@ -839,14 +839,13 @@ class MultisigWallet(WalletABC):
 
         depth = node.depth()
 
-        if depth == 1:
+        if depth in (0, 1):
+            # The root fingerprint is available from the root or its immediate child.
+            root_xfp = swab32(node.my_fp() if depth == 0 else node.parent_fp())
             if not xfp:
-                # allow a shortcut: zero/omit xfp => use observed parent value
-                xfp = swab32(node.parent_fp())
-            else:
-                # generally cannot check fingerprint values, but if we can, do so.
-                if not cls.disable_checks:
-                    assert swab32(node.parent_fp()) == xfp, 'xfp depth=1 wrong'
+                xfp = root_xfp
+            elif not cls.disable_checks:
+                assert xfp == root_xfp, 'xfp depth=%d wrong' % depth
 
         assert xfp, 'need fingerprint'          # happens if bare xpub given
 

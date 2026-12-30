@@ -669,6 +669,30 @@ def test_zero_depth(clear_ms, use_regtest, addr_fmt, import_ms_wallet
     finally:
         clear_ms()
 
+
+@pytest.mark.parametrize('deriv', ['m', 'm/45h'])
+@pytest.mark.parametrize('mode', ['wrong', 'omitted', 'zero'])
+def test_cosigner_fingerprint(deriv, mode, dev, clear_ms, make_multisig, offer_ms_import, press_select):
+    clear_ms()
+    (xfp, _, cosigner), (my_xfp, _, mine) = make_multisig(2, 2, deriv=deriv)
+    header = f'Policy: 2 of 2\nDerivation: {deriv}\n{xfp2str(my_xfp)}: {mine.hwif()}\n'
+    if mode == 'wrong':
+        with pytest.raises(CCProtoError, match='xfp depth=%d wrong' % deriv.count('/')):
+            offer_ms_import(header + f'{xfp2str(xfp ^ 1)}: {cosigner.hwif()}')
+        return
+
+    # Both shortcuts should enroll the cosigner's master fingerprint.
+    prefix = '00000000: ' if mode == 'zero' else ''
+    try:
+        _, story = offer_ms_import(header + prefix + cosigner.hwif())
+        assert 'Create new multisig wallet?' in story
+        press_select()
+        time.sleep(.1)
+        assert dev.send_recv(CCProtocolPacker.multisig_check(2, 2, my_xfp ^ xfp)) == 1
+    finally:
+        clear_ms()
+
+
 @pytest.mark.parametrize('mode', ['wrong-xfp', 'long-path', 'short-path', 'zero-path'])
 @pytest.mark.ms_danger
 @pytest.mark.bitcoind
@@ -4081,11 +4105,14 @@ def test_root_keys_import(desc, import_ms_wallet, clear_ms, goto_address_explore
 
 
 @pytest.mark.bitcoind
-def test_cc_root_key(import_ms_wallet, bitcoind, use_regtest, clear_ms, microsd_wipe, goto_home,
+@pytest.mark.parametrize('script_type', ['p2sh', 'p2sh-p2wsh', 'p2wsh'])
+@pytest.mark.parametrize('key_order', ['multi', 'sortedmulti'])
+def test_cc_root_key(script_type, key_order, bitcoind, use_regtest, clear_ms, microsd_wipe, goto_home,
                      pick_menu_item, cap_story, press_select, need_keypress, offer_ms_import,
                      cap_menu, load_export, try_sign, goto_address_explorer, settings_set):
     # only CC has root key here, not practical to attempt get xpub from core, if possible
     settings_set("msas", 1)
+    settings_set("unsort_ms", int(key_order == "multi"))
     use_regtest()
     clear_ms()
     microsd_wipe()
@@ -4119,7 +4146,8 @@ def test_cc_root_key(import_ms_wallet, bitcoind, use_regtest, clear_ms, microsd_
     target_first_der.append(core_der_base % 0)
     target_first_der.append(cc_der_base % 0)
 
-    desc = f"wsh(sortedmulti(2,{core_key},[{xfp2str(simulator_fixed_xfp).lower()}]{simulator_fixed_tpub}/0/*))"
+    cc_key = f"[{xfp2str(simulator_fixed_xfp).lower()}]{simulator_fixed_tpub}/0/*"
+    desc = MULTI_FMT_TO_SCRIPT[script_type] % f"{key_order}(2,{core_key},{cc_key})"
     desc_info = ms.getdescriptorinfo(desc)
     desc_w_checksum = desc_info["descriptor"]  # with checksum
 
@@ -4127,7 +4155,7 @@ def test_cc_root_key(import_ms_wallet, bitcoind, use_regtest, clear_ms, microsd_
 
     assert "Create new multisig wallet?" in story
     assert f"All {N} co-signers must approve spends" in story
-    assert "P2WSH" in story
+    assert script_type.upper() in story
     press_select()  # approve multisig import
     goto_home()
     pick_menu_item('Settings')
@@ -4153,7 +4181,7 @@ def test_cc_root_key(import_ms_wallet, bitcoind, use_regtest, clear_ms, microsd_
     for obj in res:
         assert obj["success"], obj
 
-    addr_type = "bech32"
+    addr_type = bitcoind_addr_fmt(script_type)
     multi_addr = ms.getnewaddress("", addr_type)
     bitcoind.supply_wallet.sendtoaddress(address=multi_addr, amount=49)
     bitcoind.supply_wallet.generatetoaddress(1, bitcoind.supply_wallet.getnewaddress())  # mining
@@ -4201,7 +4229,7 @@ def test_cc_root_key(import_ms_wallet, bitcoind, use_regtest, clear_ms, microsd_
         assert addr == bitcoind_addrs[i]
         addr_info = ms.getaddressinfo(addr)
         assert addr_info["ismine"]
-        assert addr_info["hex"] == script_hex
+        assert addr_info.get("embedded", addr_info)["hex"] == script_hex
 
 
 @pytest.mark.parametrize("way", ["nfc", "qr"])
