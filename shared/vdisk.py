@@ -169,6 +169,9 @@ class VirtDisk:
                 break
 
             if lfn.endswith('.dfu') and sz > FW_MIN_LENGTH:
+                from pincodes import pa
+                if pa.hobbled_mode or pa.tmp_value:
+                    continue
                 self.ignore.add(fn)     # in case they decline it
                 self.new_firmware(fn, sz)
                 break

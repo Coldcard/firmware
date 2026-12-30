@@ -1655,6 +1655,8 @@ Proposed firmware is a DOWNGRADE from the version already installed. It might co
 
 def authorize_upgrade(hdr, length, **kws):
     # final USB write has come in, get buy-in
+    from pincodes import pa
+    assert not pa.hobbled_mode and not glob.hsm_active  # defense in depth
 
     # Do some verification before we even show to the local user
     UserAuthorizedAction.check_busy()

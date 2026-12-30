@@ -7,6 +7,9 @@ your addition and anything else already in this file.**
 
 # Shared Improvements - Both Mk and Q
 
+- Bugfix: Block Virtual Disk auto-mode firmware upgrades while Hobbled Mode (Spending Policy) or a Temporary Seed is active.
+- Bugfix: Block USB firmware upgrades while Hobbled Mode (Spending Policy) or HSM Mode is active. Thanks to Chung Kim for reporting this.
+
 - Bugfix: WIF Store message signatures are now silently invalidated under a Delta PIN.
 - Bugfix: Do not treat P2SH-P2WSH outputs as bare P2SH multisig change when
   the redeem script is missing.
