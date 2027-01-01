@@ -80,9 +80,10 @@ When the parts are made deterministically, we take a double-SHA256 over
 a fixed string (`Batshitoshi`), your master secret, and the text
 `0 of 4 parts` which changes for each part (the index is 0-based).
 
-In random mode, we simply pick random bytes (and then double-SHA256
-them) from the Coldcard's True Random Number Generator (TRNG). The number
-of bytes matches your secret length: 16, 24, or 32 bytes for a 12-, 18-,
+In random mode, we pick random bytes from the Coldcard's True Random
+Number Generator (TRNG), mix in your seed and fresh entropy from both
+secure elements (see [Self-Hedging](self-hedging.md)), and then
+double-SHA256 them. The number of bytes matches your secret length: 16, 24, or 32 bytes for a 12-, 18-,
 or 24-word seed respectively.
 
 This is done to make all but the one part. The final part is the

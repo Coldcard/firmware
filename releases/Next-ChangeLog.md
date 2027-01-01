@@ -7,6 +7,11 @@ your addition and anything else already in this file.**
 
 # Shared Improvements - Both Mk and Q
 
+- Enhancement: Self-Hedging: Codex32 Shamir Split and random Seed XOR splits now mix
+  the seed being split, and fresh entropy from both secure elements, into their random
+  shares and parts, so a predictable RNG can no longer expose the seed through them.
+  Formats and recovery are unchanged. See [Self-Hedging](../docs/self-hedging.md).
+
 - Bugfix: Restore Backup now verifies whether a seed write succeeded after a bootloader
   AE_FAIL before aborting, avoiding a half-restored device with seed written but settings
   missing.
