@@ -3,11 +3,12 @@
 # test Seed XOR features
 #
 
-import pytest, time, itertools, random
+import pytest, time, itertools, random, hashlib
 from mnemonic import Mnemonic
 from constants import simulator_fixed_words
 from xor import prepare_test_pairs, xor
 from bip32 import BIP32Node
+from helpers import hedge_mask
 from charcodes import KEY_QR, KEY_RIGHT, KEY_DOWN
 
 wordlist = Mnemonic('english').wordlist
@@ -553,5 +554,63 @@ def test_seed_vault_xor(num_words, num_parts, incl_self, goto_eph_seed_menu, see
     need_keypress("2")
     confirm_tmp_seed(seedvault=True)
     verify_ephemeral_secret_ui(target_words, seed_vault=True)
+
+@pytest.mark.parametrize('how', ['dead', 'live', 'default'])
+@pytest.mark.parametrize('num_words,qty', [(12, 2), (18, 4), (24, 3)])
+def test_xor_split_self_hedged(how, num_words, qty, split_entropy, set_seed_words, goto_home,
+                               pick_menu_item, cap_story, need_keypress, press_select,
+                               seed_story_to_words, pass_word_quiz, is_q1):
+    # Self-Hedging: with dead noise each random part is sha256d of the masks of the seed and of
+    # one fresh draw of device entropy; with live noise it is not. The default split is derived
+    # from the seed alone and draws nothing.
+    set_seed_words(proper[num_words])
+    split_entropy(how == 'dead')
+
+    goto_home()
+    pick_menu_item('Advanced/Tools')
+    pick_menu_item('Danger Zone')
+    pick_menu_item('Seed Functions')
+    pick_menu_item('Seed XOR')
+    pick_menu_item('Split Existing')
+    time.sleep(.01)
+    need_keypress(str(qty))
+    time.sleep(.01)
+    if how == 'default':
+        press_select()
+    else:
+        need_keypress('2')
+    time.sleep(.1)
+    title, body = cap_story()
+    assert "Record these" in title
+
+    if is_q1:
+        _, *prts, _, chk_prt, _ = body.split("\n\n")
+        parts = [seed_story_to_words(prt) for prt in prts]
+    else:
+        words = [ln[4:] for ln in body.split('\n') if ln[2:4] == ': ']
+        parts = [words[pos:pos + num_words] for pos in range(0, num_words * qty, num_words)]
+    assert len(parts) == qty
+
+    secret = bytes(Mnemonic('english').to_entropy(proper[num_words]))
+    ent, se_reads = split_entropy.drawn()
+    if how == 'default':
+        assert ent == se_reads == []
+    else:
+        assert len(ent) == 1 and se_reads == [1, 2]
+
+    want = []
+    for i in range(qty - 1):
+        if how == 'default':
+            here = b'Batshitoshi ' + secret + b'%d of %d parts' % (i, qty)
+        else:
+            here = hedge_mask(secret, ent[0], b'xor-part', b'%d of %d' % (i, qty), len(secret))
+        mask = hashlib.sha256(hashlib.sha256(here).digest()).digest()[:len(secret)]
+        want.append(Mnemonic('english').to_mnemonic(mask).split())
+    assert (parts[:-1] == want) == (how != 'live')
+
+    count, title, body = pass_word_quiz(parts[0], prefix='A')
+    for n, part in enumerate(parts[1:]):
+        count, title, body = pass_word_quiz(part, prefix=chr(65+n+1), preload=(title, body))
+    assert 'Quiz Passed' in body
 
 # EOF

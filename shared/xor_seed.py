@@ -55,7 +55,13 @@ Otherwise, press {ok} to continue.'''.format(n=num_parts, ok=OK), escape='2')
     await ux_dramatic_pause('Generating...', 2)
 
     raw_secret = bytes(32)
+    entropy = None
     try:
+        if use_rng:
+            from seed import generate_seed
+            from hedge import hedged_bytes
+            entropy = generate_seed()       # fresh SE1, SE2 and TRNG
+
         with SensitiveValues(enforce_delta=True) as sv:
             words = None
             if sv.mode == 'words':
@@ -75,8 +81,9 @@ Otherwise, press {ok} to continue.'''.format(n=num_parts, ok=OK), escape='2')
         parts = []
         for i in range(num_parts-1):
             if use_rng:
-                here = ngu.random.bytes(vlen)
-                assert len(set(here)) > 4       # TRNG failure?
+                # Self-Hedging: the parts hide the secret, so the secret is mixed in
+                here = hedged_bytes(b'xor-part', b'%d of %d' % (i, num_parts),
+                                    raw_secret, entropy, vlen)
                 mask = ngu.hash.sha256d(here)
             else:
                 mask = ngu.hash.sha256d(b'Batshitoshi ' + raw_secret
@@ -89,6 +96,7 @@ Otherwise, press {ok} to continue.'''.format(n=num_parts, ok=OK), escape='2')
 
     finally:
         blank_object(raw_secret)
+        blank_object(entropy)
 
     word_parts = [bip39.b2a_words(p).split(' ') for p in parts]
 
