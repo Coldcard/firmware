@@ -2755,6 +2755,8 @@ async def show_shamir_share(value, uid, intro=None, ephemeral=None):
 async def codex32_shamir_split(*a):
     import ngu, stash
     from codex32 import MS_HRP, CX_HRP, CW_HRP, CHARSET, IDX_ORDER, SECRET, Share, generate_share
+    from hedge import hedged_bytes
+    from seed import generate_seed
     from glob import dis
 
     words = settings.get('words', True)
@@ -2815,8 +2817,10 @@ async def codex32_shamir_split(*a):
 
     dis.fullscreen('Generating...')
     dis.busy_bar(True)
+    entropy = None
     try:
         uid = ''.join(CHARSET[b & 31] for b in ngu.random.bytes(4))
+        entropy = generate_seed()       # fresh SE1, SE2 and TRNG
         with stash.SensitiveValues(enforce_delta=True) as sv:
             if sv.mode == 'words':
                 secret_share = Share.from_seed(sv.raw, CW_HRP, uid, SECRET, threshold)
@@ -2829,15 +2833,18 @@ async def codex32_shamir_split(*a):
                 sv.register(secret)
                 secret_share = Share.from_seed(secret, CX_HRP, uid, SECRET, threshold)
 
-        basis = [secret_share]
-        shares = []
-        for pos in range(1, threshold):
-            index = IDX_ORDER[pos]
-            payload = ''.join(CHARSET[b & 31]
-                              for b in ngu.random.bytes(len(secret_share.payload)))
-            share = Share(secret_share.hrp, uid, payload, index, threshold)
-            basis.append(share)
-            shares.append(share.to_string())
+            # Self-Hedging: the random shares hide sv.raw, so it is mixed in
+            basis = [secret_share]
+            shares = []
+            for pos in range(1, threshold):
+                index = IDX_ORDER[pos]
+                header = '%s1%d%s%s' % (secret_share.hrp, threshold, uid, index)
+                payload = ''.join(CHARSET[b & 31]
+                                  for b in hedged_bytes(b'codex32-share', header.encode(), sv.raw,
+                                                        entropy, len(secret_share.payload)))
+                share = Share(secret_share.hrp, uid, payload, index, threshold)
+                basis.append(share)
+                shares.append(share.to_string())
 
         for pos in range(threshold, count + 1):
             shares.append(generate_share(basis, IDX_ORDER[pos]).to_string())
@@ -2854,6 +2861,7 @@ async def codex32_shamir_split(*a):
                             (exc, problem_file_line(exc)), title='FAILED')
         return
     finally:
+        stash.blank_object(entropy)
         dis.busy_bar(False)
 
     await ux_show_story('Keep threshold-or-more shares on separate devices.\n\n'

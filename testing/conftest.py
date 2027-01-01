@@ -1118,6 +1118,36 @@ def settings_remove(sim_exec):
 
     return doit
 
+@pytest.fixture
+def split_entropy(sim_exec):
+    # Self-Hedging conformance: record the fresh entropy a split draws, and its SE reads.
+    # With dead=True, hedge.noise() yields zero bytes, so every hedged value is exactly
+    # what helpers.hedge_mask() computes from the secret and that entropy.
+    def start(dead):
+        rv = sim_exec('import hedge, seed, callgate; from utils import B2A; '
+                      'hedge._orig = (hedge.noise, seed.generate_seed, callgate.read_rng); '
+                      'hedge._ent = []; hedge._se = []; '
+                      'seed.generate_seed = lambda f=seed.generate_seed, l=hedge._ent, h=B2A: '
+                      '[(l.append(h(v)), v)[1] for v in [f()]][0]; '
+                      'callgate.read_rng = lambda s=2, f=callgate.read_rng, l=hedge._se: '
+                      '(l.append(s), f(s))[1]')
+        assert rv == '', rv
+        if dead:
+            rv = sim_exec('import hedge; hedge.noise = lambda n: bytes(n)')
+            assert rv == '', rv
+
+    def drawn():
+        # returns (list of entropy values, list of SE numbers read)
+        rv = sim_exec('import hedge; RV.write(repr((hedge._ent, hedge._se)))')
+        assert 'Traceback' not in rv, rv
+        ent, se = eval(rv)
+        return [bytes.fromhex(e) for e in ent], se
+
+    start.drawn = drawn
+    yield start
+    sim_exec('import hedge, seed, callgate; '
+             'hedge.noise, seed.generate_seed, callgate.read_rng = hedge._orig')
+
 @pytest.fixture(scope='session')
 def repl(dev, request):
     # Provide an interactive connection to the REPL, using the debug build USB commands

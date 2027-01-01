@@ -11,7 +11,7 @@ from charcodes import KEY_NFC, KEY_QR
 from ckcc.protocol import CCProtocolPacker
 from codex32 import CHARSET, IDX_ORDER, SECRET, UX_CHARSET, Share, generate_share
 from constants import simulator_fixed_tprv, simulator_fixed_words
-from helpers import prandom
+from helpers import hedge_mask, prandom
 from mnemonic import Mnemonic
 
 
@@ -2077,3 +2077,38 @@ def test_shamir_split_unsupported_master_size(size, reset_seed_words, set_encode
     assert 'MS1 requires a 128, 256 or 512-bit master seed.' in story
     assert sim_exec('from utils import B2A; RV.write(B2A(pa.fetch()))') == encoded.hex()
     reset_seed_words()
+
+
+@pytest.mark.parametrize('dead', [True, False])
+@pytest.mark.parametrize('mode,size,threshold,total', [
+    ('cw', 16, 2, 3), ('cw', 32, 3, 5), ('ms', 64, 3, 4), ('cx', 64, 2, 2),
+])
+def test_shamir_split_self_hedged(dead, mode, size, threshold, total, split_entropy,
+                                  set_seed_words, set_encoded_secret, reset_seed_words,
+                                  goto_shamir_split, shamir_split_settings, export_shares,
+                                  press_cancel, press_select):
+    # Self-Hedging: with dead noise the random shares are exactly the masks of the secret being
+    # split and of one fresh draw of device entropy; with live noise they are not
+    secret = bytes(range(1, size + 1))
+    if mode == 'cw':
+        set_seed_words(Mnemonic('english').to_mnemonic(secret))
+    else:
+        marker = 1 if mode == 'cx' else size
+        set_encoded_secret((bytes([marker]) + secret).ljust(72, b'\0'))
+
+    split_entropy(dead)
+    goto_shamir_split()
+    shamir_split_settings(total, threshold)
+    uid, shares, _ = export_shares('sd', total, threshold, hrp=mode, sec_length=size)
+
+    (entropy,), se_reads = split_entropy.drawn()
+    assert se_reads == [1, 2]
+    for share in shares[:threshold - 1]:
+        header = ('%s1%d%s%s' % (mode, threshold, uid, share.index)).encode()
+        mask = hedge_mask(secret, entropy, b'codex32-share', header, len(share.payload))
+        assert (share.payload == ''.join(CHARSET[b & 31] for b in mask)) == dead
+    press_cancel()
+    press_select()
+    reset_seed_words()
+
+# EOF

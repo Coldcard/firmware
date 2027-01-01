@@ -1,7 +1,7 @@
 # (c) Copyright 2020 by Coinkite Inc. This file is covered by license found in COPYING-CC.
 #
 # stuff I need sometimes
-import random, hashlib
+import random, hashlib, hmac
 from binascii import b2a_hex, a2b_hex
 from decimal import Decimal
 from pysecp256k1 import tagged_sha256
@@ -248,5 +248,21 @@ def bitcoind_addr_fmt(script_type):
         addr_type = "p2sh-segwit"
 
     return addr_type
+
+def hedge_mask(secret, entropy, purpose, context, n):
+    # Self-Hedging with dead noise: two HKDF-SHA512 masks (RFC 5869) as specified in
+    # docs/self-hedging.md, written independently of shared/hedge.py
+    def hkdf(ikm, info):
+        prk = hmac.digest(b'coldcard/hedge/v1', ikm, 'sha512')
+        okm, t, i = b'', b'', 1
+        while len(okm) < n:
+            t = hmac.digest(prk, t + info + bytes([i]), 'sha512')
+            okm += t
+            i += 1
+        return okm[:n]
+
+    info = purpose + b'\0' + context + n.to_bytes(2, 'big')
+    return bytes(a ^ b for a, b in zip(hkdf(secret, info),
+                                       hkdf(entropy, b'device-entropy\0' + info)))
 
 # EOF
